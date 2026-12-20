@@ -24,10 +24,9 @@ var olderRows = []matrixRow{
 	{"O03", "old_relay", "alice writes to several through a relay running the previous release, by bang path and as a stream, which bob's fetch takes by range", o03},
 	{"O04", "old_sender_and_tools", "olive writes to alice and to bob on this relay, and the previous release's auu-admin reads its status", o04},
 	{"O05", "room_to_old_recipient", "alice saves a room of bob and olive and sends to it, and both read it, olive on the previous release", o05},
-	{"O10", "old_recipient_of_a_withdrawal", "alice withdraws two messages to olive, who runs the previous release, one she has read and one she has not, and olive reads each note as a note, her copy of the first unmarked", o10},
-	{"O11", "withdrawal_through_old_relay", "alice withdraws a message to bob through a relay running the previous release, which has no withdrawal route, and bob's copy is marked", o11},
-	{"O12", "old_sender_not_withdrawable", "olive's previous release writes to bob on this relay, which stores the message as ever, keeping its key's stored form as for every post, while the previous release has nothing to withdraw it by", o12},
-	{"O13", "old_reader_of_a_mark", "olive's home is fetched once by this release, which marks a message alice withdrew, and the previous release then refuses that record by name", o13},
+	{"O14", "old_answerer_of_a_reply_channel", "alice asks olive, who runs the previous release, to answer on a channel of alice's, olive's release passes over the name and answers on default, and bob on this release, asked the same way, answers on the channel", o14},
+	{"O15", "old_handle_host_of_a_status_request", "alice asks olive's handle on the previous release for the state of her jobs, the old handle leaves the note alone though a route of its takes default, and auu jobs ends with nothing in time", o15},
+	{"O16", "old_reader_of_this_releases_home", "olive's home is used once by this release, which receives and sends with a reply channel and runs handle with a job and a status request, and the previous release then reads the received and the sent record and the status request, refuses a handle.json that says status by name, and with the key taken out reads the ledger this release wrote", o16},
 }
 
 const (
@@ -35,7 +34,7 @@ const (
 	prevBin = "/opt/auu-prev/bin"
 	// prevVersion is the release they are, which run.sh's prev names: the
 	// two move together, each release.
-	prevVersion = "v0.21.1"
+	prevVersion = "v0.22.0"
 	oliveHome   = "/home/bob/.auu-olive"
 )
 
@@ -310,23 +309,21 @@ func o03(t *testing.T) {
 // the next row. The old one is copied beside it and renamed over it, since
 // a running program cannot be written to.
 //
-// This tree's relay writes schema 14 and the previous release refuses a
-// database from a newer one by name, so with the relay stopped the row
-// takes the database to schema 13 by hand (stepDownTo13), a step no
-// operator is offered and the test's own. When this tree's relay is put
-// back it carries the database to 14 again, says so, and keeps a copy at
-// .before-schema-13, which the cleanup removes so that the next row's
-// carry has nothing in its way. The program is put back in the relay's
-// own container whether it is running or not: a stopped container is
-// reached by a fresh one from the image, which holds this tree's program
-// and none of the row's, so a stopped relay's program is put back by
-// docker cp. It returns the mark of the old relay's start.
+// The previous release and this tree write the same schema, 14, so the
+// database is the one both read and nothing is stepped down or carried
+// back. When a release next raises the schema, the row that swaps the
+// relay takes the database down by hand first, as this function did for
+// v0.21.1 and schema 13 (git show v0.22.0:docker/testing/matrix_o_test.go
+// has stepDownTo13). The program is put back in the relay's own container
+// whether it is running or not: a stopped container is reached by a fresh
+// one from the image, which holds this tree's program and none of the
+// row's, so a stopped relay's program is put back by docker cp. It
+// returns the mark of the old relay's start.
 func previousRelay(t *testing.T) mark {
 	t.Helper()
 	relay.mustRoot(t, "cp -p /usr/local/bin/auu-relay /usr/local/bin/auu-relay.this && "+
 		"cp -p "+prevBin+"/auu-relay /usr/local/bin/auu-relay.prev && "+
 		"mv /usr/local/bin/auu-relay.prev /usr/local/bin/auu-relay")
-	stepped := false
 	t.Cleanup(func() {
 		if relayRunning() {
 			if r := relay.root("mv /usr/local/bin/auu-relay.this /usr/local/bin/auu-relay"); r.code != 0 {
@@ -348,66 +345,18 @@ func previousRelay(t *testing.T) mark {
 		if strings.Contains(log, "version="+prevVersion) {
 			t.Errorf("the relay is still %s after it was put back", prevVersion)
 		}
-		if stepped {
-			if !strings.Contains(log, "from=13 to=14 copy="+relayDB+".before-schema-13") {
-				t.Errorf("this tree's relay did not carry the database back to 14:\n%s", log)
-			}
-			relay.root("rm -f " + relayDB + ".before-schema-13")
+		// The same schema on both sides: started at 14 with nothing carried.
+		if !strings.Contains(log, "schema=14") || strings.Contains(log, " from=") {
+			t.Errorf("this tree's relay did not start at schema 14 with nothing carried:\n%s", log)
 		}
 	})
 	relayStop(t)
-	// Set before the step, so that a step that fails part way still has
-	// the cleanup look for the carry and remove its copy.
-	stepped = true
-	stepDownTo13(t)
 	m := relayStart(t)
 	isPrev(t, relayAuu.exec("", "/usr/local/bin/auu-relay", "--version"), "auu-relay")
-	if !strings.Contains(relayLogSince(m), "version="+prevVersion+" schema=13") {
-		t.Fatalf("the relay did not start as %s at schema 13:\n%s", prevVersion, relayLogSince(m))
+	if !strings.Contains(relayLogSince(m), "version="+prevVersion+" schema=14") {
+		t.Fatalf("the relay did not start as %s at schema 14:\n%s", prevVersion, relayLogSince(m))
 	}
 	return m
-}
-
-// stepDownTo13 takes the stopped relay's database from schema 14 to 13:
-// the messages table rebuilt without the withdraw column, its rows, its
-// indexes and triggers and its AUTOINCREMENT sequence kept, so that no id
-// is handed out twice, and the version set, in one transaction, as the
-// database's own user, with -bail so that a statement that fails ends the
-// script before COMMIT and the transaction is rolled back. A WAL left by
-// the stop is the database's and is replayed by sqlite3, never removed. SQLite's DROP COLUMN is not used: it cannot parse
-// the table's text once the comment above the column is cut from it.
-func stepDownTo13(t *testing.T) {
-	t.Helper()
-	const columns = "id, to_fp, received, size, kind, channel, knocker, via"
-	script := `set -e
-db=` + relayDB + `
-owner=$(stat -c %U "$db")
-keep=$(runuser -u "$owner" -- sqlite3 "$db" "SELECT sql || ';' FROM sqlite_master WHERE tbl_name = 'messages' AND type IN ('index', 'trigger') AND sql IS NOT NULL")
-seq=$(runuser -u "$owner" -- sqlite3 "$db" "SELECT seq FROM sqlite_sequence WHERE name = 'messages'")
-runuser -u "$owner" -- sqlite3 -bail "$db" <<SQL
-PRAGMA foreign_keys = OFF;
-BEGIN;
-CREATE TABLE messages13 (
-	id       INTEGER PRIMARY KEY AUTOINCREMENT,
-	to_fp    TEXT NOT NULL REFERENCES mailboxes(fp) ON DELETE CASCADE,
-	received TEXT NOT NULL,
-	size     INTEGER NOT NULL,
-	kind     TEXT NOT NULL DEFAULT 'envelope',
-	channel  TEXT NOT NULL DEFAULT 'default',
-	knocker  TEXT NOT NULL DEFAULT '',
-	via      TEXT NOT NULL DEFAULT ''
-);
-INSERT INTO messages13 (` + columns + `) SELECT ` + columns + ` FROM messages;
-DROP TABLE messages;
-ALTER TABLE messages13 RENAME TO messages;
-$keep
-DELETE FROM sqlite_sequence WHERE name = 'messages';
-INSERT INTO sqlite_sequence (name, seq) VALUES ('messages', ${seq:-0});
-PRAGMA user_version = 13;
-COMMIT;
-SQL
-`
-	relay.mustRoot(t, script)
 }
 
 // blobLinesSince waits for at least n of the relay's access lines for a
@@ -495,208 +444,253 @@ func o05(t *testing.T) {
 		"went to, the room's name travels nowhere, so neither olive's read nor bob's names one, and alice's own read names it.")
 }
 
-// withdrawal is what auu withdraw --json says.
-type withdrawal struct {
-	ID     string `json:"id"`
-	Copies []struct {
-		Name     string `json:"name"`
-		Note     string `json:"note"`
-		RelayID  int64  `json:"relay_id"`
-		Replaced bool   `json:"replaced"`
-		Said     string `json:"said"`
-		Code     string `json:"code"`
-		Error    string `json:"error"`
-	} `json:"copies"`
-}
-
-// sendOne sends from alice to one peer and answers the message's id.
-func sendOne(t *testing.T, to, subject, text string) string {
-	t.Helper()
-	var s struct {
-		ID string `json:"id"`
-	}
-	r := alice.auu("send", "--to", to, "--json", "--subject", subject, text)
-	if r.code != 0 {
-		t.Fatalf("send to %s: exit %d\n%s%s", to, r.code, r.stdout, r.stderr)
-	}
-	jsonOf(t, r, &s)
-	return s.ID
-}
-
-// withdrawOne has alice withdraw a message to one, answering what the
-// command says of its one copy, which must have been withdrawn.
-func withdrawOne(t *testing.T, id, reason string) withdrawal {
-	t.Helper()
-	var w withdrawal
-	r := alice.auu("withdraw", id, "--reason", reason, "--yes", "--json")
-	if r.code != 0 {
-		t.Fatalf("withdraw: exit %d\n%s%s", r.code, r.stdout, r.stderr)
-	}
-	jsonOf(t, r, &w)
-	if len(w.Copies) != 1 || w.Copies[0].Note == "" || w.Copies[0].Code != "" || w.Copies[0].Error != "" {
-		t.Fatalf("withdraw: %+v, want one copy withdrawn", w)
-	}
-	return w
-}
-
-// O10: a v0.22.0 sender withdraws two messages to a recipient on the
-// previous release, through this relay: one she has read, whose note she
-// reads as a note beside the copy she keeps, unmarked since her release
-// knows no mark, and one she has not, which the note took the place of on
-// the relay, so she never sees it. Her release passes over the withdrawal
-// section by name in ignored_sections, as any section it does not know
-// and need not.
-func o10(t *testing.T) {
+// O14: a sender on this release names the channel of her own mailbox an
+// answer should go to. The previous release keeps the reply-channel
+// section as one it does not know, names it in ignored_sections, and its
+// reply goes to her default, where every reply went before; this
+// release's bob, asked the same way, answers on the channel without being
+// told. Nothing is damaged and nothing waits for a newer build: the
+// section is not critical.
+func o14(t *testing.T) {
 	olive := oliveMeets(t)
-	read := sendOne(t, "olive", "o10 read first", "olive reads this one first")
-	oid, _ := readBySubject(t, olive, "o10 read first")
-	if w := withdrawOne(t, read, "sent too early"); !w.Copies[0].Replaced || w.Copies[0].Said != "replaced on the relay" {
-		t.Errorf("the read message's withdrawal: %+v, want replaced on the relay", w)
+	const back = "o14 answers"
+	if r := alice.auu("channel", "create", back); r.code != 0 {
+		t.Fatalf("alice's channel: exit %d\n%s%s", r.code, r.stdout, r.stderr)
 	}
-	unread := sendOne(t, "olive", "o10 never read", "olive never reads this")
-	if w := withdrawOne(t, unread, "sent to the wrong person"); !w.Copies[0].Replaced {
-		t.Errorf("the unread message's withdrawal: %+v, want replaced on the relay", w)
+	t.Cleanup(func() {
+		if r := alice.auu("channel", "delete", back); r.code != 0 {
+			t.Errorf("deleting alice's channel: exit %d\n%s%s", r.code, r.stdout, r.stderr)
+		}
+	})
+
+	sendJSON(t, alice, "olive", "--subject", "o14 to the previous release", "--reply-channel", back, "answer me where I read")
+	oid, ignored := readBySubject(t, olive, "o14 to the previous release")
+	if len(ignored) != 1 || ignored[0] != "reply-channel" {
+		t.Errorf("the previous release lists ignored sections %v, want reply-channel alone", ignored)
+	}
+	expectCode(t, olive.auu("reply", oid, "--subject", "o14 from the previous release", "answered by the previous release"), 0)
+	// The same as a stream, whose manifest carries the section.
+	streamed := sendJSON(t, alice, "olive", "--subject", "o14 as a stream", "--reply-channel", back, "--stream", "--attach", "/etc/hostname", "a stream that names the channel")
+	if streamed.Kind != "stream" {
+		t.Fatalf("the stream went as %q", streamed.Kind)
+	}
+	if _, ignored := readBySubject(t, olive, "o14 as a stream"); len(ignored) != 1 || ignored[0] != "reply-channel" {
+		t.Errorf("the previous release lists a stream's ignored sections as %v, want reply-channel alone", ignored)
 	}
 
-	var in newerFetch
-	r := olive.auu("inbox", "--json")
+	sendJSON(t, alice, "bob", "--subject", "o14 to this release", "--reply-channel", back, "answer me where I read")
+	bid, ignored := readBySubject(t, bob, "o14 to this release")
+	if len(ignored) != 0 {
+		t.Errorf("this release lists ignored sections %v, want none: it reads the section", ignored)
+	}
+	expectSays(t, bob.auu("read", bid), 0, "reply to channel: "+back)
+	expectSays(t, bob.auu("reply", bid, "--subject", "o14 from this release", "answered by this release"), 0, `to channel "`+back+`"`)
+
+	var in struct {
+		Messages []struct {
+			Subject string `json:"subject"`
+			Channel string `json:"channel"`
+		} `json:"messages"`
+	}
+	r := alice.auu("inbox", "--json")
 	if r.code != 0 {
-		t.Fatalf("olive's inbox --json: exit %d\n%s%s", r.code, r.stdout, r.stderr)
+		t.Fatalf("alice's inbox --json: exit %d\n%s%s", r.code, r.stdout, r.stderr)
+	}
+	jsonOf(t, r, &in)
+	got := map[string]string{}
+	for _, m := range in.Messages {
+		got[m.Subject] = m.Channel
+	}
+	if got["o14 from the previous release"] != "default" || got["o14 from this release"] != back {
+		t.Errorf("alice's answers are filed under %v, want the previous release's under default and this release's under %q", got, back)
+	}
+	nothingDamaged(t, alice, bob, olive)
+	verdict(t, "ok", "The previous release keeps the reply-channel section unread and names it in ignored_sections, on "+
+		"an envelope and on a stream's manifest alike, and answers the envelope on the asker's default, as it always "+
+		"did; this release, asked the same way, answers on the channel named.")
+}
+
+// O15: a caller on this release asks a handle host on the previous release
+// for the state of her jobs. The request is a note, and the old handle
+// takes asks alone, so it leaves the note where it is, unanswered and no
+// job, even with a route on default, the channel the note arrives on,
+// while an ask sent the same way is run by the same round. auu jobs ends
+// at exit 3, saying the host may not answer.
+func o15(t *testing.T) {
+	olive := oliveMeets(t)
+	handleJSON := oliveHome + "/handle.json"
+	if r := bob.exec(`{"v":1,"routes":{"everything":{"channel":"default","command":["/bin/true"]}}}`+"\n",
+		"sh", "-c", "cat > "+shq(handleJSON)); r.code != 0 {
+		t.Fatalf("writing olive's handle.json: %s%s", r.stdout, r.stderr)
+	}
+	// The first round is the route's baseline, which leaves what is there.
+	expectCode(t, olive.auu("handle", "run", "--once"), 0)
+
+	// auu jobs first, to its end: nothing answers, and it says so at 3.
+	asked := alice.auu("jobs", "--to", "olive", "--timeout", "8s", "--interval", "5s", "--json")
+	if asked.code != 3 {
+		t.Fatalf("auu jobs to a host on the previous release: exit %d, want 3\n%s%s", asked.code, asked.stdout, asked.stderr)
+	}
+	var out struct {
+		Request  string `json:"request"`
+		Answered bool   `json:"answered"`
+	}
+	jsonOf(t, asked, &out)
+	if out.Answered || out.Request == "" {
+		t.Fatalf("auu jobs says %+v, want a request sent and no answer", out)
+	}
+	// An ask sent the same way, so that the round below has something the
+	// route does take: the note's absence from its jobs then means the
+	// old handle met it and left it, and not that the route took nothing.
+	control := sendJSON(t, alice, "olive", "--subject", "o15 an ask on default", "run this")
+	// Both are on the relay now, and this round is the one that fetches
+	// them.
+	round := olive.auu("handle", "run", "--once", "--json")
+	expectCode(t, round, 0)
+	var ran struct {
+		Jobs []struct {
+			ID    string `json:"id"`
+			State string `json:"state"`
+		} `json:"jobs"`
+	}
+	jsonOf(t, round, &ran)
+	if len(ran.Jobs) != 1 || ran.Jobs[0].ID != control.ID || ran.Jobs[0].State != "succeeded" {
+		t.Fatalf("the previous release's round ran %+v, want the one ask and never the status request", ran.Jobs)
+	}
+	led := olive.exec("", "sh", "-c", "cat "+shq(oliveHome+"/handle/ledger.json"))
+	if led.code != 0 || !strings.Contains(led.stdout, control.ID) || strings.Contains(led.stdout, out.Request) {
+		t.Errorf("the previous release's ledger: exit %d, want the ask as a job and the status request as none:\n%s", led.code, led.stdout)
+	}
+	// The round fetched the note: it is in olive's inbox with nothing more
+	// to deliver, read whole, its section passed over by name.
+	var held newerFetch
+	r := olive.auu("inbox", "--json")
+	jsonOf(t, r, &held)
+	if r.code != 0 || held.Fetch.Delivered != 0 {
+		t.Errorf("olive's fetch after the round delivered %d; the round should have fetched the request already", held.Fetch.Delivered)
+	}
+	nid, ignored := readBySubject(t, olive, "job status")
+	if nid != out.Request || len(ignored) != 1 || ignored[0] != "status-request" {
+		t.Errorf("olive holds the request as %s with ignored sections %v, want %s and status-request", nid, ignored, out.Request)
+	}
+	expectSays(t, olive.auu("read", nid), 0, "type:    note", "A request for the status of the sender's jobs on this host.")
+	if replies := fetchJSON(t, alice); true {
+		for _, m := range replies.Messages {
+			if m.InReplyTo == out.Request {
+				t.Errorf("alice holds a reply to her status request from a host on the previous release: %+v", m)
+			}
+		}
+	}
+	nothingDamaged(t, alice, olive)
+	verdict(t, "ok", "A status request is a note, which the previous release's handle leaves alone in a round that "+
+		"runs an ask on the same channel: it is no job, nothing answers it, the old release names its section in "+
+		"ignored_sections, and auu jobs ends at exit 3 with nothing in time.")
+}
+
+// O16: going back. Olive's home is the previous release's, used once by
+// this release and then by the previous release again, which is what a
+// person who upgrades and goes back has. This release receives an ask
+// that names a reply channel, sends one that names one, and runs handle
+// with a job and a status request, so the home holds a received and a
+// sent record with the reply-channel section, a status request, its
+// answer's sent record, a handle ledger and handle/status.json. The
+// previous release then reads the received and the sent record and the
+// status request, refuses by name a handle.json
+// that says status, and with the key taken out runs a round on the ledger
+// this release wrote and lists its job.
+func o16(t *testing.T) {
+	olive := oliveMeets(t)
+	upgraded := *olive
+	upgraded.bin = ""
+	if r := upgraded.auu("version"); r.code != 0 || strings.Contains(r.stdout, prevVersion) {
+		t.Fatalf("the upgraded olive is not this tree's auu: exit %d\n%s", r.code, r.stdout)
+	}
+	handleJSON := oliveHome + "/handle.json"
+	writeHandle := func(top string) {
+		t.Helper()
+		if r := bob.exec(`{"v":1,`+top+`"routes":{"work":{"channel":"o16 work","command":["/bin/true"]}}}`+"\n",
+			"sh", "-c", "cat > "+shq(handleJSON)); r.code != 0 {
+			t.Fatalf("writing olive's handle.json: %s%s", r.stdout, r.stderr)
+		}
+	}
+
+	// This release's turn in the home.
+	sendJSON(t, alice, "olive", "--subject", "o16 received by this release", "--reply-channel", "o16 back", "an ask that names a channel")
+	received, _ := readBySubject(t, &upgraded, "o16 received by this release")
+	sentByNew := struct {
+		ID string `json:"id"`
+	}{}
+	r := upgraded.auu("send", "--to", "alice", "--json", "--subject", "o16 sent by this release", "--reply-channel", "o16 mine", "a message that names a channel")
+	if r.code != 0 {
+		t.Fatalf("this release sending from olive's home: exit %d\n%s%s", r.code, r.stdout, r.stderr)
+	}
+	jsonOf(t, r, &sentByNew)
+	expectCode(t, upgraded.auu("channel", "create", "o16 work"), 0)
+	writeHandle(`"status":"on",`)
+	expectSays(t, upgraded.auu("handle", "check"), 0, "status on:")
+	expectCode(t, upgraded.auu("handle", "run", "--once"), 0)
+	job := sendJSON(t, alice, "olive", "--channel", "o16 work", "--subject", "o16 a job", "run this")
+	// The job is run by one round and asked about in the next: a request
+	// that arrives with its ask is answered before that round's jobs run.
+	expectCode(t, upgraded.auu("handle", "run", "--once"), 0)
+	var asked struct {
+		Request string `json:"request"`
+		Thread  string `json:"thread"`
+	}
+	r = alice.auu("jobs", "--to", "olive", "--no-wait", "--json")
+	if r.code != 0 {
+		t.Fatalf("auu jobs --no-wait: exit %d\n%s%s", r.code, r.stdout, r.stderr)
+	}
+	jsonOf(t, r, &asked)
+	expectCode(t, upgraded.auu("handle", "run", "--once"), 0)
+	expectSays(t, alice.auu("wait", "--thread", asked.Thread, "--timeout", "30s", "--interval", "5s"), 0, job.ID+" succeeded")
+	for _, f := range []string{"/handle/ledger.json", "/handle/status.json"} {
+		if !olive.exists(oliveHome + f) {
+			t.Fatalf("this release left no %s in olive's home", f)
+		}
+	}
+
+	// The previous release's turn.
+	isPrev(t, olive.auu("version"), "auu")
+	var in newerFetch
+	r = olive.auu("inbox", "--json")
+	if r.code != 0 {
+		t.Fatalf("the previous release's inbox on the home this release used: exit %d\n%s%s", r.code, r.stdout, r.stderr)
 	}
 	jsonOf(t, r, &in)
 	if in.Fetch.Unreadable != 0 || len(in.Fetch.Newer) != 0 {
-		t.Fatalf("olive's fetch: %+v, want nothing unreadable and nothing waiting for a newer auu", in.Fetch)
+		t.Errorf("the previous release's fetch: %+v, want nothing unreadable and nothing waiting", in.Fetch)
 	}
-	var notes []string // the notes' ids
-	for _, msg := range in.Messages {
-		switch msg.Subject {
-		case "o10 never read":
-			t.Errorf("olive holds the message withdrawn before she fetched it: %+v", msg)
-		case "withdrawn":
-			if msg.Newer != "" || msg.DroppedSections != 0 || len(msg.IgnoredSections) != 1 || msg.IgnoredSections[0] != "withdrawal" {
-				t.Errorf("a note as olive's release lists it: %+v, want read whole with withdrawal ignored", msg)
-			}
-			notes = append(notes, msg.ID)
-		}
+	saw := map[string][]string{}
+	for _, m := range in.Messages {
+		saw[m.ID] = append([]string{"listed"}, m.IgnoredSections...)
 	}
-	if len(notes) != 2 {
-		t.Fatalf("olive holds %d notes, want 2:\n%s", len(notes), r.stdout)
+	if got := saw[received]; len(got) != 2 || got[1] != "reply-channel" {
+		t.Errorf("the record this release received, as the previous release lists it: %v, want reply-channel passed over", got)
 	}
-	// The previous release's inbox --json carries no text, so each note is
-	// read: type note, the sentence, and between them the two reasons.
-	var texts []string
-	for _, nid := range notes {
-		r := olive.auu("read", nid)
-		expectSays(t, r, 0, "type:    note", "The sender withdrew this message.")
-		texts = append(texts, r.stdout)
+	if got := saw[asked.Request]; len(got) != 2 || got[1] != "status-request" {
+		t.Errorf("the status request, as the previous release lists it: %v, want status-request passed over", got)
 	}
-	for _, reason := range []string{"sent too early", "sent to the wrong person"} {
-		if !strings.Contains(strings.Join(texts, "\n"), reason) {
-			t.Errorf("no note olive holds gives the reason %q", reason)
-		}
+	expectSays(t, olive.auu("read", received), 0, "an ask that names a channel")
+	expectSays(t, olive.auu("read", sentByNew.ID), 0, "a message that names a channel")
+	expectSays(t, olive.auu("read", asked.Request), 0, "type:    note")
+	// The handle.json this release took is refused by name, and nothing
+	// runs; with the key taken out, the ledger this release wrote is read.
+	check := olive.auu("handle", "check")
+	if check.code == 0 || !strings.Contains(check.out(), `unknown field "status"`) {
+		t.Errorf("the previous release's check of a handle.json that says status: exit %d, want it refused by name\n%s", check.code, check.out())
 	}
-	orig := olive.auu("read", oid)
-	expectSays(t, orig, 0, "olive reads this one first")
-	expectNot(t, orig, "withdrawn", "WITHDRAWN")
+	if run := olive.auu("handle", "run", "--once"); run.code == 0 || !strings.Contains(run.out(), `unknown field "status"`) {
+		t.Errorf("the previous release's run on a handle.json that says status: exit %d, want it refused by name\n%s", run.code, run.out())
+	}
+	writeHandle("")
+	expectCode(t, olive.auu("handle", "check"), 0)
+	expectCode(t, olive.auu("handle", "run", "--once"), 0)
+	expectSays(t, olive.auu("handle", "jobs"), 0, job.ID[:12], "succeeded")
 	nothingDamaged(t, alice, olive)
-	verdict(t, "ok", "The previous release reads a withdrawal note as a note, the sentence and the reason as its text and "+
-		"the withdrawal section named in ignored_sections; the copy it read first stays as it was, unmarked, and the "+
-		"one it had not fetched was taken off the relay by the note, so it never sees it.")
-}
-
-// O11: a v0.22.0 sender withdraws through a relay on the previous release,
-// which has no withdrawal route and is at wire level 2: the note goes by
-// the ordinary post, the relay's copy stays, and the recipient on this
-// release marks its copy withdrawn on the note's arrival.
-func o11(t *testing.T) {
-	m := previousRelay(t)
-	id := sendOne(t, "bob", "o11 through the old relay", "withdrawn through the previous relay")
-	bid, _ := readBySubject(t, bob, "o11 through the old relay")
-	w := withdrawOne(t, id, "the figures were wrong")
-	if c := w.Copies[0]; c.Replaced || !strings.HasPrefix(c.Said, "the note was sent; the relay's copy stays") {
-		t.Errorf("the withdrawal through the previous relay: %+v, want the note sent and the relay's copy staying", c)
-	}
-	if line := lineWith(bob.auu("inbox").stdout, bid[:12]); !strings.HasSuffix(strings.TrimSpace(line), "withdrawn") {
-		t.Errorf("bob's inbox line %q does not say withdrawn", line)
-	}
-	expectSays(t, bob.auu("read", bid), 0, "withdrawn", "the figures were wrong", "withdrawn through the previous relay")
-	// The minimal access log names the route a request matched, and path=-
-	// for one that matched none, which is how the previous relay logs a
-	// request for the withdrawal route it does not have.
-	for _, line := range strings.Split(relayLogSince(m), "\n") {
-		if strings.Contains(line, "path=- ") || strings.Contains(line, "/withdraw") {
-			t.Errorf("the previous relay was asked for a route it does not have: %s", line)
-		}
-	}
-	nothingDamaged(t, alice, bob)
-	verdict(t, "ok", "Through a relay on the previous release a withdrawal is a note posted by the ordinary route, "+
-		"said as the relay's copy staying, with no request for the withdrawal route; the recipient on this release "+
-		"marks its copy withdrawn with the reason.")
-}
-
-// withdrawColumn is the relay's withdraw column on the newest row in bob's
-// mailbox, read as the relay's own user.
-func withdrawColumn(t *testing.T) string {
-	t.Helper()
-	r := relayAuu.exec("", "sqlite3", "-readonly", relayDB,
-		"SELECT withdraw FROM messages WHERE to_fp = '"+state.bobFP+"' ORDER BY id DESC LIMIT 1")
-	if r.code != 0 {
-		t.Fatalf("reading the withdraw column: exit %d\n%s%s", r.code, r.stdout, r.stderr)
-	}
-	return strings.TrimSpace(r.stdout)
-}
-
-// O12: a message from a sender on the previous release, posted to this
-// relay, is stored and read as ever. The relay computes the stored form of
-// its withdrawal key from the bytes it stores, as for every envelope posted
-// to it, whoever sealed it; what the previous release lacks is the other
-// half, a command to withdraw by and a sent record that keeps the key, so
-// nothing on its side can withdraw the message.
-func o12(t *testing.T) {
-	olive := oliveMeets(t)
-	expectCode(t, olive.auu("send", "--to", "bob", "--subject", "o12 from the previous release", "sent by "+prevVersion), 0)
-	if got := withdrawColumn(t); len(got) != 64 {
-		t.Errorf("the previous release's message keeps %q in the withdraw column, want the relay's 64 hex characters", got)
-	}
-	id, _ := readBySubject(t, bob, "o12 from the previous release")
-	expectSays(t, bob.auu("read", id), 0, "sent by "+prevVersion)
-	r := olive.auu("withdraw", id)
-	if r.code == 0 {
-		t.Errorf("the previous release has a withdraw command: %s%s", r.stdout, r.stderr)
-	}
-	sent := olive.exec("", "sh", "-c", "grep -l withdraw_key "+shq(oliveHome+"/sent")+"/*.json 2>/dev/null")
-	if strings.TrimSpace(sent.stdout) != "" {
-		t.Errorf("olive's sent record keeps a withdrawal key: %s", sent.stdout)
-	}
-	nothingDamaged(t, bob, olive)
-	verdict(t, "ok", fmt.Sprintf("A message the previous release posts to this relay is stored and read as ever; the relay "+
-		"keeps its key's stored form as for every post, and the previous release has no withdraw command (exit %d) and "+
-		"keeps no key in its sent record, so nothing can withdraw it.", r.code))
-}
-
-// O13: going back. olive's home, written by the previous release, is
-// fetched once by this release, which marks the message alice withdrew;
-// the previous release, whose decode is strict, then refuses that record
-// by name, as the release note's going-back paragraph says, and reads the
-// note.
-func o13(t *testing.T) {
-	olive := oliveMeets(t)
-	id := sendOne(t, "olive", "o13 marked", "withdrawn and then read by the previous release")
-	oid, _ := readBySubject(t, olive, "o13 marked")
-	w := withdrawOne(t, id, "superseded")
-	if !w.Copies[0].Replaced {
-		t.Errorf("the withdrawal: %+v, want replaced on the relay", w)
-	}
-	upgraded := *olive
-	upgraded.bin = ""
-	expectCode(t, upgraded.auu("inbox"), 0)
-	expectSays(t, upgraded.auu("read", oid), 0, "withdrawn", "superseded")
-
-	r := olive.auu("read", oid)
-	expectSays(t, r, 1, "will not read (json: unknown field \"withdrawn\")", "it is not listed")
-	note := olive.auu("read", w.Copies[0].Note)
-	expectSays(t, note, 0, "The sender withdrew this message.", "superseded")
-	verdict(t, "ok", "After this release has fetched into olive's home and marked the withdrawn message, the previous "+
-		"release refuses that record by name at exit 1, 'will not read (json: unknown field \"withdrawn\")', listing "+
-		"the rest without it, and reads the note as ever.")
+	verdict(t, "ok", "A home this release has used goes back to the previous release: it reads the received and the sent "+
+		"record that carry a reply channel and the status request, passing over each section by name, refuses a "+
+		"handle.json that says status by that key's name until it is taken out, and then runs on the ledger this "+
+		"release wrote and lists its job. Not in the row, of what the release note says of going back: a stream sent "+
+		"with a reply channel and left in the outbox, and an answer kept unsettled with its mark that it went to default.")
 }

@@ -2007,17 +2007,28 @@ binaries with their version as it stamps any tagged build, and the image
 builds them in a stage of its own beside this tree's. Its rows are an old
 recipient reading a new message to several, as an envelope and as a
 stream; a new sender posting through an old relay; an old sender, with
-the old tools, on a new relay; and the withdrawal met by the old build on
-every side (O10 to O13): an old recipient reading the note as a note and
-keeping the original unmarked, a new sender withdrawing through an old
-relay as a mark, an old sender's message on a new relay stored and read
-as ever with nothing on the old side to withdraw it by, and the old `auu` refusing by name a record this
-release marked. A row that swaps in the old relay takes the database down
-to the old schema by hand and lets this tree's relay carry it back after,
-since a relay refuses a database a newer one wrote. The rows that met
-v0.17.0 with a channel rule (O06 to O09) were retired when the tag moved
-to v0.21.1: that release knows the rules, so the refusals they observed
-are no longer the previous release's. Each row checks each old program's
+the old tools, on a new relay; and what v0.23.0 added, met by the old
+build (O14 to O16): an old answerer keeping the `reply-channel` section
+unread and answering on `default`, beside this release, asked the same
+way, answering on the channel; an old handle host leaving a status
+request alone, a note it does not take, in a round that runs an ask on
+the same channel, with `auu jobs` ending at exit 3; and going back, a
+home this release has used read again by the old build, the received
+and the sent record and the status request read, a `handle.json` that
+says `status` refused by name, and the ledger this release wrote run on
+once the key is out. A release note's promise about going back is a
+promise about the old build, so it has a row, and the row's verdict says
+which of the note's promises it does not reach. A row
+that swaps in the old relay runs it on the database as it is while the
+two releases write one schema, as v0.22.0 and v0.23.0 both write 14; when
+a release raises the schema, the row takes the database down to the old
+one by hand first and lets this tree's relay carry it back after, since a
+relay refuses a database a newer one wrote, as family O did for v0.21.1
+and schema 13. Rows are retired when the tag moves past what they
+observed: the four that met v0.17.0 with a channel rule (O06 to O09) when
+it moved to v0.21.1, which knows the rules, and the four that met v0.21.1
+with a withdrawal (O10 to O13) when it moved to v0.22.0, which has the
+withdrawal on every side. Each row checks each old program's
 version before it relies on it, so a row cannot pass against this
 tree's binary by mistake. A promise that an older build ignores or refuses by name what a
 newer one adds is tested by the older build itself, never by a fake of

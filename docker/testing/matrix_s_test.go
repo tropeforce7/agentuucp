@@ -27,6 +27,7 @@ var serveRows = []matrixRow{
 	{"S10", "key_proxy", "the key-holding proxy: the handler is given a token and never the key", s10},
 	{"S11", "split_proxy", "the proxy as an account of its own, whose key the expert cannot read", s11},
 	{"S12", "send_scope", "an expert host unlocked to send answers; a desktop unlocked plain reads and cannot send", s12},
+	{"S13", "job_status", "a caller asks a host that runs scripts on asks for the state of its job while the job runs, and is told it is running", s13},
 }
 
 const (
@@ -739,4 +740,94 @@ func s12(t *testing.T) {
 	expectCode(t, r, 4)
 	stderrIs(t, r, "auu: the agent is unlocked to receive, and serve originates every reply: run 'auu unlock --send --ttl 0' at a terminal, which lasts until 'auu lock'")
 	verdict(t, "ok", "Two scopes on two machines: the desktop reads all day and sends for ten minutes at a time, the expert host is unlocked to send until it is locked, and serve says so when it is not.")
+}
+
+// S13: auu handle with one route whose script takes half a minute. Alice
+// sends an ask, the service takes it and runs it, and while it runs she
+// asks for the state of her jobs: the service looks for status requests
+// every twenty seconds while jobs run, answers from its ledger, and auu
+// jobs prints the one job as running. A second request once the job has
+// ended says succeeded, with the id of the reply the job was sent.
+func s13(t *testing.T) {
+	const (
+		handleJSON = "/home/bob/.auu/handle.json"
+		script     = "/home/bob/bin/slow.sh"
+	)
+	// Registered before anything is made, so that a row that stops part
+	// way leaves nothing for the rows after it.
+	undoChannel := func() {}
+	t.Cleanup(func() {
+		bob.root("pkill -u bob -TERM auu; true")
+		drain(bob)
+		drain(alice)
+		bob.root("rm -rf /home/bob/.auu/handle " + handleJSON + " " + bobBin)
+		undoChannel()
+	})
+	bob.mustRoot(t, "install -d -o bob -g bob "+bobBin)
+	writeAsBob(t, script, "#!/bin/sh\nsleep 30\nprintf 'converted' > \"$AUU_OUTPUT_DIR/reply.txt\"\n")
+	bob.mustRoot(t, "chmod 0755 "+script)
+	undoChannel = bobChannel(t, "conversions", "--description", "converted by a script")
+	writeAsBob(t, handleJSON, `{"v":1,"routes":{"convert":{"channel":"conversions","command":["`+script+`"]}}}`+"\n")
+	expectSays(t, bob.auu("handle", "check"), 0, "status on: a peer's status request on the default channel is answered")
+	// The route's first round, so that the ask below is new mail.
+	expectCode(t, bob.auu("handle", "run", "--once"), 0)
+
+	job := sendJSON(t, alice, "bob", "--channel", "conversions", "--subject", "s13 a slow job", "convert this")
+	running := bob.startAuu("handle", "run", "--once", "--json")
+	type jobsOut struct {
+		Answered bool `json:"answered"`
+		Jobs     []struct {
+			ID      string `json:"id"`
+			State   string `json:"state"`
+			Channel string `json:"channel"`
+			Attempt int    `json:"attempt"`
+			Reply   string `json:"reply"`
+		} `json:"jobs"`
+	}
+	// Asked a few seconds in, so that the script is running; answered at
+	// the service's next look, inside the half minute.
+	time.Sleep(5 * time.Second)
+	var during jobsOut
+	r := alice.auu("jobs", "--to", "bob", "--timeout", "60s", "--interval", "5s", "--json", job.ID)
+	if r.code != 0 {
+		t.Fatalf("auu jobs while the job ran: exit %d\n%s%s", r.code, r.stdout, r.stderr)
+	}
+	jsonOf(t, r, &during)
+	if running.finished() {
+		t.Error("the round had ended before auu jobs was answered, so the answer was not given while the job ran")
+	}
+	if !during.Answered || len(during.Jobs) != 1 || during.Jobs[0].ID != job.ID || during.Jobs[0].State != "running" ||
+		during.Jobs[0].Channel != "conversions" || during.Jobs[0].Attempt != 1 || during.Jobs[0].Reply != "" {
+		t.Errorf("the answer while the job ran: %+v, want the one job running on its first attempt", during)
+	}
+	round, _ := running.wait(t, 90*time.Second)
+	expectCode(t, round, 0)
+	var ran struct {
+		Jobs []struct {
+			ID    string `json:"id"`
+			State string `json:"state"`
+			Reply string `json:"reply"`
+		} `json:"jobs"`
+	}
+	jsonOf(t, round, &ran)
+	if len(ran.Jobs) != 1 || ran.Jobs[0].ID != job.ID || ran.Jobs[0].State != "succeeded" || ran.Jobs[0].Reply == "" {
+		t.Fatalf("the round: %+v, want the one job succeeded with its reply sent", ran.Jobs)
+	}
+
+	// After it has ended: the request is sent and on the relay before the
+	// round that answers it starts, and the answer names the reply the
+	// round said it sent for the job.
+	var asked struct {
+		Thread string `json:"thread"`
+	}
+	r = alice.auu("jobs", "--to", "bob", "--no-wait", "--json")
+	if r.code != 0 {
+		t.Fatalf("auu jobs --no-wait: exit %d\n%s%s", r.code, r.stdout, r.stderr)
+	}
+	jsonOf(t, r, &asked)
+	expectCode(t, bob.auu("handle", "run", "--once"), 0)
+	expectSays(t, alice.auu("wait", "--thread", asked.Thread, "--timeout", "30s", "--interval", "5s"), 0,
+		"handle: 1 job", job.ID+` succeeded on "conversions" attempt 1`, "reply "+ran.Jobs[0].Reply)
+	verdict(t, "ok", "A host that runs scripts on asks tells an asker the state of its own job when asked: running, "+
+		"answered while the script ran, and succeeded with the reply's id once it had ended.")
 }
