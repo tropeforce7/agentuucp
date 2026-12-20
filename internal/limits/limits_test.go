@@ -87,9 +87,11 @@ import (
 // on a channel it does not serve which channels it does (D178), 645 when
 // the relay took a withdrawal by a message's id, 650 when a withdrawal
 // note marked the message it names, with a time of its own, 666 when a
-// sender withdrew one, with a key and a time for each copy. A walk that
-// finds fewer is not reaching the tree.
-const floor = 666
+// sender withdrew one, with a key and a time for each copy, 679 when a
+// caller could ask handle for the state of its jobs, with the counts and
+// times of an answer and of the record of the requests answered. A walk
+// that finds fewer is not reaching the tree.
+const floor = 679
 
 // flagMethods are the *flag.FlagSet methods that define an integer or
 // duration flag; the tree has no package-level flag.Int.

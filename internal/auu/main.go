@@ -102,6 +102,8 @@ Usage:
   auu outbox [--json]                 # what waits in the outbox to be sent
   auu outbox drop ID [PEER] [--json]  # give one up; PEER says whose, when one id has several waiting
   auu withdraw ID [--reason TEXT] [--yes] [--json]  # take back a message you sent
+  auu jobs --to HOST [MESSAGE-ID]... [--timeout 2m] [--interval 20s] [--no-wait] [--reply-channel NAME] [--relay NAME] [--json]
+                                      # ask a host that runs auu handle for the state of your jobs there
 
   auu inbox [--json] [--no-fetch] [--channel NAME]
   auu read MESSAGE-ID [--json]
@@ -375,6 +377,8 @@ func dispatch(args []string) error {
 		return cmdOutbox(rest)
 	case "withdraw":
 		return cmdWithdraw(rest)
+	case "jobs":
+		return cmdJobs(rest)
 	case "damaged":
 		return cmdDamaged(rest)
 	case "room", "rooms":

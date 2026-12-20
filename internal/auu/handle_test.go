@@ -34,6 +34,8 @@ type handlerHost struct {
 	// 0 for the default.
 	reaps   bool
 	workers int
+	// status is the file's status, left out when empty.
+	status string
 }
 
 // helperCommand is the command that runs this binary as a script.
@@ -82,6 +84,9 @@ func (h *handlerHost) write(t *testing.T) {
 	}
 	if h.workers > 0 {
 		file["workers_total"] = h.workers
+	}
+	if h.status != "" {
+		file["status"] = h.status
 	}
 	data, err := json.MarshalIndent(file, "", "  ")
 	if err != nil {

@@ -117,6 +117,29 @@ carry a section of that name its release kept unread; whoever answers
 such a record runs the rule again, and a section that fails it reads as
 none.
 
+A host that runs `auu handle` tells a peer the state of that peer's own
+jobs when asked. The request is a note with a `status-request` section,
+and the answer a reply with a `status-answer` section; both are sealed
+and signed as every message is, neither is ever critical, and each is
+held to its rule by the sealer and by the reader once the signature has
+verified. The host decides whose a job is from the verified sender it
+wrote down when it took the ask, never from anything the request says. An
+answer carries, for each of the asker's jobs, the ask's own ids, the
+channel it was sent to, its state, its attempt's number, the host's times
+for it, and the id of its reply: nothing the asker was not sent or could
+not have been. It does not carry a route's name, a reason, a log, a
+position in a queue, or a count of anybody else's jobs. An id that is no
+job of the asker's is answered as `unknown`, whether it is another
+peer's job or no job at all, so asking about an id learns nothing of
+whether it exists. A stranger cannot ask: their note is in quarantine,
+which handle does not read. What a request costs the host is one sealed
+reply, bounded to the newest of a sender's waiting requests and to 60
+requests a sender an hour, the ones answered and the ones whose answer
+was tried and did not go counted alike. The times in an answer are the host's word,
+shown as such and ordered by nothing. `auu jobs` takes for the answer
+only a reply to its own request from the host it asked whose section
+passes the rule.
+
 Beside the rows, per mailbox, the three documents an owner signs and
 pushes: the channel directory, the allow list, and the card, which says
 the owner's name and two words of the owner's, `listed` and `knocks`. Each

@@ -15,6 +15,7 @@ run --once` is one round of it, for a timer or a person.
 - [Checking it](#checking-it)
 - [What it keeps](#what-it-keeps)
 - [Running it](#running-it)
+- [Telling an asker the state of its jobs](#telling-an-asker-the-state-of-its-jobs)
 - [A service of its own](#a-service-of-its-own)
 - [Serve and handle together](#serve-and-handle-together)
 - [The operator's commands](#the-operators-commands)
@@ -30,6 +31,7 @@ and never written by auu; `--config FILE` names another:
   "v": 1,
   "workers_total": 2,
   "supervisor_reaps": false,
+  "status": "on",
   "routes": {
     "import": {
       "channel": "documents",
@@ -68,6 +70,7 @@ macOS.
 | `v` | **required.** `1`. |
 | `workers_total` | How many jobs run at once across every route. Default `2`, which is also what `0` means; at most `64`, and no fewer than any route's `max_parallel`. |
 | `supervisor_reaps` | The host's word that the service manager ends every process of the service with it, as systemd's default `KillMode=control-group` does. Default `false`. |
+| `status` | `on`, which is what leaving it out means, or `off`. Whether the service answers a peer's request for the state of that peer's own jobs, [below](#telling-an-asker-the-state-of-its-jobs). Any other value is refused by name. |
 | `routes` | **required.** At least one route. A route written as `null` is refused by name. |
 
 Each route:
@@ -122,6 +125,7 @@ import: channel "documents", sequential
   limits:   timeout 10m0s, max_queued 1000, max_queued_bytes 1073741824, max_log_bytes 1048576, max_reply_bytes no cap, keep_failed 168h0m0s
 
 workers_total 2, supervisor_reaps no
+status on: a peer's status request on the default channel is answered with that peer's own jobs
 
 /home/host/.auu/handle.json is good for 2 routes
 ```
@@ -534,6 +538,83 @@ access control, and anyone on it can send a route an ask.
 Messages are data, not instructions. A script that acts on what a message
 tells it to do is a script that does what the sender wants rather than what
 its owner wants.
+
+## Telling an asker the state of its jobs
+
+A peer who has sent this host asks can ask it how they stand, with [`auu
+jobs --to HOST`](client.md). The request is a note on the host's
+`default` channel carrying a `status-request` section, and `auu handle
+run` answers it with one reply on the request's thread. Nothing in
+`handle.json` is needed for it: `status` is `on` unless the file says
+`off`, and then handle reads nothing on `default` that is not a route's
+and answers nobody.
+
+**Whose jobs.** The answer lists the jobs whose sender is the request's
+own, by the verified sender the ledger wrote down when it took each ask,
+and no other job. A request that names message ids is answered with
+those, in the order asked, and an id that is no job of the asker's is
+said as `unknown`, the same word whether the job is another peer's or
+nobody's, so an id tells its asker nothing of anybody else's work. An ask
+handle has not taken yet reads `unknown` too, since it is no job until it
+is taken: one that arrived while a round was running its jobs, which that
+round takes before it ends, or one waiting at a route's `max_queued`. A
+request that names none is answered with the asker's fifty most recent
+jobs, newest first, and a last line saying how many older ones were left
+out. A request is in the inbox, so its sender is a peer; a stranger's is
+in quarantine and is never answered.
+
+**What a job's line says.** The ask's message id, its state, the channel
+it was sent to, the attempt's number, when it arrived, started and ended
+by this host's clock, and the id of the reply it was sent:
+
+```
+handle: 2 jobs
+5f0c…e1 running on "documents" attempt 1 arrived 2026-12-20T09:00:04Z started 2026-12-20T09:00:05Z
+91ab…07 failed (in review) on "documents" attempt 1 arrived 2026-12-20T08:41:10Z started 2026-12-20T08:41:11Z ended 2026-12-20T08:41:30Z reply 3c2d…9a
+```
+
+with each id written whole. The state is one of the eight under [What it
+keeps](#what-it-keeps); `(in review)` marks a failed job that waits for
+the operator, and `(by first-start)` or `(by operator)` who skipped a
+skipped one. The answer does not say the route's name, the job's reason,
+its place in a queue, or anything of the script's. The same list travels
+in a `status-answer` section of the reply, which is what `auu jobs`
+reads.
+
+**When it is answered.** At every round, after the fetch, and while jobs
+run, every 20 seconds, when the service fetches again and answers what
+has arrived, so a request about a job that takes an hour is answered
+while it runs. Between rounds the service holds on `default` beside its
+routes' channels. The answer goes to the channel the request named with
+`--reply-channel`, and to the asker's `default` otherwise or when that
+channel will not take it, as a job's reply does. Like a job's reply it
+goes to the asker's mailbox on the relay the request came through, so a
+host answers askers on a relay it shares with them, and `auu jobs`
+refuses a host named by way of another relay.
+
+**What a request costs.** One sealed reply, so the cost is held down. Of
+several requests one sender has waiting when handle looks, the newest is
+answered and the others are written down as superseded, with no reply.
+No sender has more than 60 requests answered in an hour, counting with
+them the requests whose answer was tried and did not go, so a sender who
+makes every answer to them fail is held to the same number; a request
+over that is written down as over budget and left unanswered, and said
+once on standard error. A request its sender withdrew is not answered,
+and the newest that stands is. An answer
+whose send fails is tried again, behind the backoff a job's reply has, up
+to three times, and then given up.
+
+**What it keeps.** `handle/status.json` is the record of every request
+taken: its sender, how it ended (`answered` with the reply's id,
+`superseded`, `over-budget` or `failed`) and when. It is what stops a
+second answer to one request, so it is read strictly and refused by name
+when it will not read, as the ledger is; moved aside, every status
+request still in the inbox is answered again. It keeps an entry for
+every request and is not pruned, as the ledger keeps one for every ask.
+It is a file of its own and the ledger is not changed by it. An answer is sealed once and kept
+under `handle/status/` until it is recorded, so a send tried again posts
+the same reply, saying the list as it stood when it was first sealed.
+The request is marked read once it is settled.
 
 ## A service of its own
 

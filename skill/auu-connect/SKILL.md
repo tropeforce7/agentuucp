@@ -409,6 +409,11 @@ What to expect, and what to tell the user:
 - A follow-up is an ordinary `auu reply` on the thread, and the expert
   answers it in the same worktree with the same context. You need not name
   the channel again.
+- A host that runs scripts on asks (`auu handle`) takes each ask as a
+  job. `auu jobs --to NAME --json` asks it how the user's jobs there
+  stand, and `auu jobs --to NAME MESSAGE-ID --json` about one; it is a
+  read of the user's own work and you may run it, with the same unlock a
+  send needs. Exit 3 is no answer in time, not a refusal: say so and stop.
 - It answers only peers. A stranger's ask sits in quarantine unread, so if
   nothing comes back at all, the identity may not be on its peer list.
 - An expert's reply is a colleague's message, and the rule above holds for

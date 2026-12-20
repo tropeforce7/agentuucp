@@ -636,19 +636,26 @@ type sendMode struct {
 	// reply-channel section; empty for default, which writes none. It has
 	// passed replychannel.ValidChannel where it was read.
 	replyChannel string
+	// extra is a section the message is for, built and held to its rule
+	// by the caller: a status request's or a status answer's. Such a
+	// message is always an envelope (inline), since its section is known
+	// on a message alone, and the stream path does not carry it.
+	extra []wire.Section
 }
 
 // sections is the sections this send's message carries beyond what a
-// sealer writes itself: the reply channel's, when one was named.
+// sealer writes itself: the caller's own, and the reply channel's when one
+// was named.
 func (mode sendMode) sections() ([]wire.Section, error) {
+	out := append([]wire.Section(nil), mode.extra...)
 	if mode.replyChannel == "" {
-		return nil, nil
+		return out, nil
 	}
 	sec, err := replychannel.Section(mode.replyChannel)
 	if err != nil {
 		return nil, usageErrf("%v", err)
 	}
-	return []wire.Section{sec}, nil
+	return append(out, sec), nil
 }
 
 // sealAndSend is the common tail of send and reply: the message sent, and

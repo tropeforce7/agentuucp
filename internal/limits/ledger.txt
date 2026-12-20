@@ -882,3 +882,16 @@ internal/auu/withdraw.go withdrawnCopyJSON time Withdrawn = output
 internal/store/store.go SentCopy time Withdrawn = [relayapi.EarliestWritable, relayapi.LatestWritable] shown by TestLimitACopysWithdrawalIsAWritableTime
 internal/auu/withdraw.go cmdWithdraw string m.Inner.ID[:12] #4 = local: ValidID at Load shown by TestLimitStoredRecordShapes
 internal/auu/withdraw.go cmdWithdraw string t.fp[:identity.ShortIDLen] = local: ValidFingerprint at Load, in validCopies, shown by TestLimitStoredRecordShapes
+internal/auu/handlestatus.go (*handleRun).statusPass string list[:len(list) - 1] = local: list is a sender's waiting requests, made by an append and so of one element at least, and the cut leaves out its last
+internal/auu/handlestatus.go handleStatusEntry int Failures int = >= 0 shown by TestLimitHandleStatusRecordIntegers
+internal/auu/handlestatus.go handleStatusRecord int V int = [1, 1] shown by TestLimitHandleStatusRecordIntegers
+internal/auu/jobs.go cmdJobs int fs.Duration("interval") = >= 5s shown by TestLimitJobsFlags
+internal/auu/jobs.go cmdJobs int fs.Duration("timeout") = > 0s shown by TestLimitJobsFlags
+internal/auu/jobs.go jobsJSON int More int = output
+internal/jobstatus/jobstatus.go Answer int More int = [0, 1073741824] shown by TestLimitStatusAnswerNumbers
+internal/jobstatus/jobstatus.go Job int Attempt int = [0, 1048576] shown by TestLimitStatusAnswerNumbers
+internal/auu/handlestatus.go handleStatusEntry time At = deadline: when the request was settled, which with the hour a sender's answers are counted over is when an answer leaves the count, compared with an hour before now at spentSince shown by TestLimitAStatusAnsweredAtTheExtremes
+internal/auu/handlestatus.go handleStatusEntry time Tried = deadline: the last send of the answer that failed, which with serve's backoff is when the next is due, compared with now at due, and with the hour a sender's requests are counted over is when a try leaves the count, compared with an hour before now at spentSince, whose edges TestLimitAStatusAnsweredAtTheExtremes feeds a try as well shown by TestLimitAStatusTriedAtTheExtremes
+internal/jobstatus/jobstatus.go Job time Arrived = display
+internal/jobstatus/jobstatus.go Job time Ended = display
+internal/jobstatus/jobstatus.go Job time Started = display

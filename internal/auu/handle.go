@@ -48,6 +48,8 @@ type handleRun struct {
 	id  *identity.Identity
 	cfg *handleConfig
 	led *handleLedger
+	// status is the record of the status requests answered.
+	status *handleStatusRecord
 	// root is the handle directory in the home.
 	root   string
 	asJSON bool
@@ -71,6 +73,11 @@ type handleRun struct {
 	mu sync.Mutex
 	// inFlight is the jobs a worker has in hand this dispatch.
 	inFlight map[string]bool
+	// ticked says a status tick fetched while jobs ran, so the inbox may
+	// hold asks the round's listing does not: the round lists again and
+	// takes them before it ends, since the fetch moved the cursor past
+	// them and no hold would wake for them.
+	ticked bool
 	// resumed is the jobs the ledger had as preparing when this run read
 	// it: a run that stopped part way through unpacking, which the next
 	// prepare starts afresh (A7).
@@ -164,7 +171,11 @@ func openHandleRunLocked(config string, backlog, asJSON bool) (*handleRun, *lock
 	if err != nil {
 		return nil, lock, err
 	}
-	r := &handleRun{s: s, id: id, cfg: cfg, led: led, root: root, asJSON: asJSON,
+	status, err := loadHandleStatus(filepath.Join(root, handleStatusFile))
+	if err != nil {
+		return nil, lock, err
+	}
+	r := &handleRun{s: s, id: id, cfg: cfg, led: led, status: status, root: root, asJSON: asJSON,
 		said: map[string]bool{}, resumed: map[string]bool{}}
 	for id, job := range led.Jobs {
 		if job.State == jobPreparing {
@@ -258,7 +269,7 @@ func (r *handleRun) atFirstRound(name string) bool {
 // down, and it is said once per run of failures. Under --once it is this
 // run's failure, as serve's is.
 func (r *handleRun) round(ctx context.Context, backlog, longRun bool) error {
-	r.out, r.failed, r.event = handleRoundJSON{}, false, nil
+	r.out, r.failed, r.event, r.ticked = handleRoundJSON{}, false, nil, false
 	// The operator's requests first, so that a retry, a skip or a pause
 	// made while the service held is this round's (A6).
 	if err := r.applyOps(); err != nil {
@@ -295,6 +306,12 @@ func (r *handleRun) round(ctx context.Context, backlog, longRun bool) error {
 	if err != nil {
 		return err
 	}
+	// A peer's request for the state of its own jobs is answered once the
+	// round's asks are taken and before anything runs, so that an ask and
+	// a request that arrived together are answered with the ask as a job.
+	if err := r.statusPass(msgs); err != nil {
+		return escaped(err)
+	}
 	// Replies due from earlier rounds go first, then the jobs, each of
 	// which sends its own as it ends.
 	// A job interrupted by a stop, or found running at the load, is
@@ -313,7 +330,17 @@ func (r *handleRun) round(ctx context.Context, backlog, longRun bool) error {
 	// within this round: nothing else would wake the service for them,
 	// since they are fetched already. Each pass takes one or more, or the
 	// round goes on.
-	for len(waiting) > 0 && ctx.Err() == nil {
+	// And so are asks a status tick fetched while the jobs ran: the fetch
+	// moved the relay's cursor past them, so no hold would wake for them,
+	// and the round lists the inbox again and takes them now.
+	for (len(waiting) > 0 || r.ticked) && ctx.Err() == nil {
+		if r.ticked {
+			r.ticked = false
+			if msgs, err = r.s.List(store.Inbox); err != nil {
+				return err
+			}
+			slices.SortStableFunc(msgs, store.ArrivalOrder)
+		}
 		var took int
 		if waiting, first, took, err = r.take(msgs); err != nil {
 			return err
@@ -644,6 +671,14 @@ func (r *handleRun) dispatch(ctx context.Context) error {
 	perRoute := map[string]int{}
 	running, turn := 0, 0
 	var fault error
+	// The ticks at which status requests are looked for while jobs run;
+	// none when the file says status off.
+	var poll <-chan time.Time
+	if r.cfg.answersStatus() {
+		tick := time.NewTicker(handleStatusPoll)
+		defer tick.Stop()
+		poll = tick.C
+	}
 	r.mu.Lock()
 	r.inFlight = map[string]bool{}
 	for {
@@ -681,7 +716,24 @@ func (r *handleRun) dispatch(ctx context.Context) error {
 			return ctx.Err()
 		}
 		r.mu.Unlock()
-		f := <-done
+		var f finished
+		// While jobs run, the status requests that arrive are fetched and
+		// answered at each tick, from this goroutine and under the lock:
+		// a worker holds the lock for every step but its script's own run,
+		// so the fetch and the ledger's reading take their turn with it.
+		for waited := false; !waited; {
+			select {
+			case f = <-done:
+				waited = true
+			case <-poll:
+				r.mu.Lock()
+				err := r.statusTick(ctx)
+				r.mu.Unlock()
+				if err != nil && fault == nil && !errors.Is(err, context.Canceled) {
+					fault = err
+				}
+			}
+		}
 		r.mu.Lock()
 		running--
 		perRoute[f.route]--
@@ -690,6 +742,30 @@ func (r *handleRun) dispatch(ctx context.Context) error {
 			fault = f.err
 		}
 	}
+}
+
+// statusTick is one look for status requests while jobs run: a fetch, and
+// the requests in the inbox answered. A relay that cannot be reached is
+// the tick's to pass over, as the hold between rounds waits one out. The
+// asks a fetch brings are taken by this round before it ends: the tick
+// says it fetched, and the round lists the inbox again.
+func (r *handleRun) statusTick(ctx context.Context) error {
+	relays, err := selectedRelays(r.s, "")
+	if err != nil {
+		return err
+	}
+	// Said before the fetch: one that reached some relays and not others
+	// has still moved a cursor.
+	r.ticked = true
+	if _, _, err := fetchEvery(ctx, r.s, r.id, relays, len(relays) == 1); err != nil {
+		return nil
+	}
+	msgs, err := r.s.List(store.Inbox)
+	if err != nil {
+		return err
+	}
+	slices.SortStableFunc(msgs, store.ArrivalOrder)
+	return r.statusPass(msgs)
 }
 
 // handleOpsPoll is how often the long run's hold looks in handle/ops/ for
@@ -749,6 +825,11 @@ func (r *handleRun) hold(ctx context.Context) error {
 			// A listing names the default channel by no name at all.
 			watched[""] = true
 		}
+	}
+	// A status request arrives on default, whatever the routes handle.
+	if r.cfg.answersStatus() {
+		watched[channels.Default] = true
+		watched[""] = true
 	}
 	held, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -843,6 +924,8 @@ func (r *handleRun) nextDue() time.Time {
 			earliest(job.ReplyTried.Add(retryBackoff(job.ReplyFailures)))
 		}
 	}
+	// And an answer to a status request whose send failed.
+	earliest(r.statusDue())
 	if at.IsZero() {
 		return at
 	}

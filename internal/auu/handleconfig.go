@@ -47,10 +47,14 @@ const (
 
 // handleConfig is the file.
 type handleConfig struct {
-	V              int                     `json:"v"`
-	WorkersTotal   int                     `json:"workers_total,omitempty"`
-	SupervisorReap bool                    `json:"supervisor_reaps,omitempty"`
-	Routes         map[string]*handleRoute `json:"routes"`
+	V              int  `json:"v"`
+	WorkersTotal   int  `json:"workers_total,omitempty"`
+	SupervisorReap bool `json:"supervisor_reaps,omitempty"`
+	// Status says whether the service answers a peer's request for the
+	// state of that peer's own jobs, on the default channel: "on", which
+	// is what leaving it out means, or "off".
+	Status string                  `json:"status,omitempty"`
+	Routes map[string]*handleRoute `json:"routes"`
 	// path is where it was read from, for the sentences.
 	path string
 }
@@ -167,6 +171,15 @@ func loadHandleConfig(path string) (*handleConfig, error) {
 	return cfg, nil
 }
 
+// The two values of the file's status.
+const (
+	statusOn  = "on"
+	statusOff = "off"
+)
+
+// answersStatus says the service answers status requests.
+func (cfg *handleConfig) answersStatus() bool { return cfg.Status != statusOff }
+
 // hasSeparator says whether a program is named as a path rather than as a
 // name for the PATH: a separator anywhere, or, on Windows, a volume.
 func hasSeparator(program string) bool {
@@ -211,6 +224,10 @@ func (cfg *handleConfig) check() error {
 	if cfg.WorkersTotal > maxHandleWorkers {
 		return usageErrf("%s: workers_total is %d, more workers than this %s runs (%d at most)",
 			cfg.path, cfg.WorkersTotal, prog, maxHandleWorkers)
+	}
+	if cfg.Status != "" && cfg.Status != statusOn && cfg.Status != statusOff {
+		return usageErrf("%s: status is %q; it is %q, which is what leaving it out means, or %q",
+			cfg.path, cfg.Status, statusOn, statusOff)
 	}
 	names := cfg.names()
 	byChannel := map[string]string{}
@@ -473,6 +490,11 @@ func handleCheck(config string) error {
 		reaps = "yes"
 	}
 	fmt.Printf("\nworkers_total %d, supervisor_reaps %s\n", cfg.WorkersTotal, reaps)
+	if cfg.answersStatus() {
+		fmt.Printf("status on: a peer's status request on the default channel is answered with that peer's own jobs\n")
+	} else {
+		fmt.Printf("status off: status requests are left unanswered\n")
+	}
 	fmt.Printf("\n%s is good for %s\n", cfg.path, plural(len(cfg.Routes), "route"))
 	cfg.warnDefault()
 	warnKept(s, cfg.channels())

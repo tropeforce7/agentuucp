@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/tropeforce7/agentuucp/internal/identity"
+	"github.com/tropeforce7/agentuucp/internal/jobstatus"
 	"github.com/tropeforce7/agentuucp/internal/message"
 	"github.com/tropeforce7/agentuucp/internal/recipients"
 	"github.com/tropeforce7/agentuucp/internal/relayapi"
@@ -292,6 +293,13 @@ func seal(sender *identity.Identity, to []*identity.Public, channel string,
 	if _, err := replychannel.CheckSections(sections, body.Type); err != nil {
 		return nil, nil, err
 	}
+	// And a request for the state of the sender's jobs, and its answer.
+	if _, err := jobstatus.CheckRequestSections(sections, body); err != nil {
+		return nil, nil, err
+	}
+	if _, err := jobstatus.CheckAnswerSections(sections, body); err != nil {
+		return nil, nil, err
+	}
 	id, err := NewID()
 	if err != nil {
 		return nil, nil, err
@@ -470,6 +478,14 @@ func Open(recipient *identity.Identity, env *Envelope) (*Inner, *identity.Public
 	// record this build opened reads a name that passed the rule here.
 	if _, err := replychannel.CheckSections(inner.Sections, inner.Body.Type); err != nil {
 		return nil, nil, failWith(ErrMalformed, err, "reply channel")
+	}
+	// And a status request's and a status answer's: what a host acts on,
+	// and what a caller prints, passed the rule here.
+	if _, err := jobstatus.CheckRequestSections(inner.Sections, inner.Body); err != nil {
+		return nil, nil, failWith(ErrMalformed, err, "status request")
+	}
+	if _, err := jobstatus.CheckAnswerSections(inner.Sections, inner.Body); err != nil {
+		return nil, nil, failWith(ErrMalformed, err, "status answer")
 	}
 	// Only now, with the signature verified, is a section this build does
 	// not know judged: an unsigned record is never one that needs a newer

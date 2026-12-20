@@ -1385,6 +1385,41 @@ and `docs/serve-claude.sh` is the wrapper the guide starts from. Ask an
 expert on its channel, with `--channel`: an ask on one it does not serve,
 your default among them, is told in one reply which channels it does.
 
+A channel can also be answered by a script, under [`auu
+handle`](handle.md), where each ask is a job. `auu jobs` asks such a host
+how your jobs there stand:
+
+*Listing 1.6b*
+```
+auu jobs --to bob                         # your most recent jobs on bob's host
+auu jobs --to bob MESSAGE-ID MESSAGE-ID   # these, by the id auu send printed
+auu jobs --to bob --no-wait               # send the request and read the answer later
+```
+
+It sends a note to the host's `default` channel and waits, two minutes
+unless `--timeout` says otherwise, for the host's reply, then prints one
+line for each job: the ask's message id, its state (`queued`,
+`preparing`, `running`, `succeeded`, `failed`, `interrupted`, `skipped`
+or `removed`), the channel, the attempt, and when it arrived, started and
+ended by the host's clock, with the reply's id once one has gone. The
+host tells you your own jobs and nobody else's; an id that is not a job
+of yours reads `unknown`, and so does an ask the host has not taken up
+yet. With no ids you are given your fifty most
+recent and told how many older ones there are. `--json` gives `request`,
+`thread`, `to`, `to_name`, `answered`, `reply`, `jobs` and `more`.
+`--reply-channel` and `AUU_REPLY_CHANNEL` are read as `send` reads them,
+and the answer comes to that channel. Up to fifty ids may be named, each
+whole.
+
+Only the host you asked can answer: a reply on the thread from anybody
+else, or one without the host's list, is left in your inbox and is not
+taken for the answer. When nothing comes in time the command exits 3 and
+says so; the host may run a release before v0.23.0, which reads the note
+as a note, or have `status` off, or be down. An answer that comes later is
+in your inbox as any reply is. The command needs the keys unlocked to
+send, as `send` does. The host must be on a relay you share: `--to
+'bar!bob'` is refused, since a host's answer does not cross a relay yet.
+
 ### 1.7 Watching
 
 To be told when something happens, rather than asking:

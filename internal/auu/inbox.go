@@ -1865,8 +1865,38 @@ func cmdWait(args []string) error {
 		}
 	}
 
+	m, waited, err := awaitOnThread(s, id, relays, *thread, seen, *timeout, *interval, nil)
+	if err != nil {
+		return err
+	}
+	if m == nil {
+		if *asJSON {
+			if err := printJSON(waitJSON{Found: false, Waited: waited.Round(time.Second).String()}); err != nil {
+				return err
+			}
+		} else {
+			fmt.Fprintf(os.Stderr, "no reply on thread %s after %s\n", *thread, timeout.String())
+		}
+		return &exitError{code: exitTimeout, err: fmt.Errorf("timed out waiting for thread %s", *thread)}
+	}
+	if *asJSON {
+		out := wholeMessage(s, store.Inbox, m)
+		return printJSON(waitJSON{Found: true, Message: &out, Waited: waited.Round(time.Second).String()})
+	}
+	printMessage(s, store.Inbox, m)
+	return nil
+}
+
+// awaitOnThread is the wait of auu wait: it polls the relays until a
+// message arrives on the thread that is not in seen and that accept takes,
+// every new message when accept is nil, marks it read and returns it, or
+// returns nil when the timeout passes first. auu jobs waits on it for the
+// one reply that is its answer.
+func awaitOnThread(s *store.Store, id *identity.Identity, relays []*store.Relay, thread string, seen map[string]bool,
+	timeout, interval time.Duration, accept func(*store.Stored) bool) (*store.Stored, time.Duration, error) {
+
 	start := time.Now()
-	deadline := start.Add(*timeout)
+	deadline := start.Add(timeout)
 	// Every request made by every poll runs under the wait's own deadline,
 	// so a relay that accepts a connection and never answers is cut off
 	// when the wait is over, rather than when the transport gives up on
@@ -1890,7 +1920,7 @@ func cmdWait(args []string) error {
 		// Each poll asks the relay to hold its first listing open, so a
 		// reply arrives when it is sent; a relay over its cap on holds
 		// answers at once and the poll sleeps the interval.
-		hold := holdFor(*interval, deadline)
+		hold := holdFor(interval, deadline)
 		for _, r := range relays {
 			c, err := dial(s, id, r)
 			var said relaySaid
@@ -1933,10 +1963,10 @@ func cmdWait(args []string) error {
 		// whole interval is asked again at once, and one that answered in
 		// a moment is asked again after the interval, as before. A delay
 		// the relay asked for is a floor under it either way.
-		pause := max(*interval-time.Since(began), floor)
+		pause := max(interval-time.Since(began), floor)
 		if ok == 0 && firstErr != nil {
 			if !pollFailedForNow(firstErr) {
-				return firstErr
+				return nil, time.Since(start), firstErr
 			}
 			if pollCtx.Err() == nil {
 				fmt.Fprintf(os.Stderr, "warning: %v; trying again in %s\n",
@@ -1951,21 +1981,23 @@ func cmdWait(args []string) error {
 			answerAsks(s, id, os.Stderr)
 			msgs, err := s.List(store.Inbox)
 			if err != nil {
-				return err
+				return nil, time.Since(start), err
 			}
 			for _, m := range msgs {
-				if m.Inner.Body.Thread == *thread && !seen[m.Inner.ID] {
-					if err := s.MarkRead(store.Inbox, m.Inner.ID); err != nil {
-						return err
-					}
-					m.Read = true
-					if *asJSON {
-						out := wholeMessage(s, store.Inbox, m)
-						return printJSON(waitJSON{Found: true, Message: &out, Waited: time.Since(start).Round(time.Second).String()})
-					}
-					printMessage(s, store.Inbox, m)
-					return nil
+				if m.Inner.Body.Thread != thread || seen[m.Inner.ID] {
+					continue
 				}
+				// One the caller is not waiting for is passed over once,
+				// and left unread for whoever reads the inbox.
+				if accept != nil && !accept(m) {
+					seen[m.Inner.ID] = true
+					continue
+				}
+				if err := s.MarkRead(store.Inbox, m.Inner.ID); err != nil {
+					return nil, time.Since(start), err
+				}
+				m.Read = true
+				return m, time.Since(start), nil
 			}
 		}
 		// The pause is capped at what is left of the wait, and the deadline
@@ -1980,14 +2012,7 @@ func cmdWait(args []string) error {
 			waitSleep(pause)
 		}
 		if time.Until(deadline) <= 0 {
-			if *asJSON {
-				if err := printJSON(waitJSON{Found: false, Waited: time.Since(start).Round(time.Second).String()}); err != nil {
-					return err
-				}
-			} else {
-				fmt.Fprintf(os.Stderr, "no reply on thread %s after %s\n", *thread, timeout.String())
-			}
-			return &exitError{code: exitTimeout, err: fmt.Errorf("timed out waiting for thread %s", *thread)}
+			return nil, time.Since(start), nil
 		}
 	}
 }

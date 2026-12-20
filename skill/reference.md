@@ -79,7 +79,21 @@ auu outbox [--json]                                # what waits in the outbox to
 auu outbox drop ID [PEER] [--json]                 # give one up; PEER says whose, when one id has several waiting
 auu withdraw ID [--reason TEXT] [--yes] [--json]   # take back a message you sent, by the user's word alone: each recipient is sent a note, which takes its place on the relay where it is still there
 auu reply MESSAGE-ID|THREAD-ID [--all] [--subject S] [--channel NAME] [--reply-channel NAME] [--attach FILE]... TEXT
+auu jobs --to HOST [MESSAGE-ID]... [--timeout 2m] [--no-wait] [--reply-channel NAME] [--json]   # ask a host that runs auu handle for the state of your jobs there
 ```
+
+`auu jobs` sends a note to the host's `default` channel and waits for its
+reply, then prints one line per job; exit 3 means no answer came in time,
+which is not an error. It originates, so it needs send scope as `send`
+does, and the host must be on a relay the user shares, not named by
+way of another. Each `MESSAGE-ID` is the whole id of the ask that launched the job,
+at most fifty; with none the host answers with the fifty most recent.
+`--json` gives `request`, `thread`, `to`, `to_name`, `answered`, `reply`
+(when answered), `more`, and `jobs`, each with `id`, `thread`, `channel`,
+`state` (`queued`, `preparing`, `running`, `succeeded`, `failed`,
+`interrupted`, `skipped`, `removed`, or `unknown` for an id that is no
+job of the user's), `review`, `by`, `attempt`, `arrived`, `started`,
+`ended` and `reply`.
 
 `--reply-channel NAME` names the channel of the user's own mailbox an
 answer should go to, carried inside the sealed message; with no flag

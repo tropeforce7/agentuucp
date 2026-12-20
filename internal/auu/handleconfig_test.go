@@ -93,6 +93,7 @@ import: channel "documents", sequential
   limits:   timeout 10m0s, max_queued 1000, max_queued_bytes 1073741824, max_log_bytes 1048576, max_reply_bytes 65536 bytes, keep_failed 168h0m0s
 
 workers_total 3, supervisor_reaps no
+status on: a peer's status request on the default channel is answered with that peer's own jobs
 
 ` + path + ` is good for 2 routes
 `

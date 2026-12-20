@@ -97,6 +97,7 @@ var subcommands = []subcommand{
 		{name: "drop", describe: "give up something waiting in the outbox"},
 	}},
 	{name: "withdraw", describe: "take back a message you sent"},
+	{name: "jobs", describe: "ask a handle host for the state of your jobs there"},
 	{name: "inbox", describe: "fetch and list mail"},
 	{name: "read", describe: "read a message"},
 	{name: "queue", describe: "your mail still waiting to leave a relay"},
