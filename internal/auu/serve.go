@@ -1034,7 +1034,8 @@ func (r *serveRun) handle(ctx context.Context, m *store.Stored) (err error) {
 	// The handler runs for this message afresh, so an envelope kept for an
 	// earlier answer to it is not this one's, and nor is the mark that it
 	// was posted.
-	for _, kept := range []string{sealedFile(keptDir, m.Inner.ID), postedFile(keptDir, m.Inner.ID)} {
+	for _, kept := range []string{sealedFile(keptDir, m.Inner.ID), postedFile(keptDir, m.Inner.ID),
+		defaultedFile(sealedFile(keptDir, m.Inner.ID))} {
 		if err := os.Remove(kept); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
@@ -1203,8 +1204,13 @@ func (r *serveRun) send(m *store.Stored, ch *serveChannel, text, patch string, f
 	// Sealed once and kept beside the reply until the message is settled,
 	// so that every retry posts the same envelope under the same id
 	// (sealOnce, G41, R57).
-	out, _, err := sendSealed(r.s, r.id, relay, recipient, body, attach,
-		sendMode{sealed: sealedFile(facts.keptDir, m.Inner.ID), posted: postedFile(facts.keptDir, m.Inner.ID)})
+	// On the channel the asker named, and on their default when that
+	// channel will not take it, said in the answer (sendAnswer). The
+	// answer itself names no reply channel: a service is answered on its
+	// own channels, whatever its environment says.
+	out, _, _, err := sendAnswer(r.s, r.id, relay, recipient, body, attach,
+		sendMode{sealed: sealedFile(facts.keptDir, m.Inner.ID), posted: postedFile(facts.keptDir, m.Inner.ID)},
+		replyChannelOf(m), func(text, sentence string) string { return text + "\n\n" + sentence })
 	if err != nil {
 		if isLocked(err) {
 			// The keys went away under a running service. Nothing is

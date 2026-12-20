@@ -502,7 +502,7 @@ with. And a date the code prints in one zone is compared in that zone:
 `auu-ca show` prints an intermediate's expiry as x509 parsed it, in UTC,
 and its test took the month from the local clock, so for the first ten
 hours of every month here the two were a month apart and the test
-failed, found the same night. Before a request, grep the tests for the
+failed, found the same night. Before a push, grep the tests for the
 year after this one and the one after that, and run the suite with
 `-count=1`: the cache is keyed on the source and not on the date, and it
 reported that test passing through the hours it failed.
@@ -2056,6 +2056,15 @@ section is read by the client absent, present, outside its rule and of
 another shape (`TestTheHealthAnswersMaxRecipients`,
 `TestTheHealthAnswersChannelCeiling`). And the previous
 release reads it, in family O, since only the old binary can say what the old binary does.
+
+The `reply-channel` section is held the same way, in
+`internal/replychannel`, `internal/envelope` and `internal/stream`, under
+tests whose names say reply channel. It differs in one thing, which it
+shares with the withdrawal's: a saved record is not held to it at `Load`,
+since an earlier release kept a section of that name unread, so whoever
+answers a record runs the rule again
+(`TestOfReadsASavedRecordsSectionOrDefault`,
+`TestASavedRecordWithABrokenReplyChannelReadsAsNone`).
 
 **A grant document's new version comes with the rows that say what each
 version means and what the older reader does.** The channel directory's

@@ -14,6 +14,7 @@ import (
 	"github.com/tropeforce7/agentuucp/internal/identity"
 	"github.com/tropeforce7/agentuucp/internal/message"
 	"github.com/tropeforce7/agentuucp/internal/recipients"
+	"github.com/tropeforce7/agentuucp/internal/replychannel"
 	"github.com/tropeforce7/agentuucp/internal/wire"
 	"github.com/tropeforce7/agentuucp/internal/withdraw"
 )
@@ -163,6 +164,9 @@ func buildManifests(from *identity.Identity, to []*identity.Public, id string,
 			if sec.Name == withdraw.SectionName {
 				return nil, fmt.Errorf("%w: a stream carries no %s section; a withdrawal note is an envelope", ErrForm, withdraw.SectionName)
 			}
+		}
+		if _, err := replychannel.CheckSections(m.Sections, m.Body.Type); err != nil {
+			return nil, fmt.Errorf("%w: %v", ErrForm, err)
 		}
 		ms = append(ms, m)
 	}

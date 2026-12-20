@@ -408,7 +408,25 @@ each round that did something, the round's `skipped` and `jobs`.
 
 **The reply.** Each job that ends, succeeded or failed for review, gets one
 reply, on the ask's thread, to the ask's verified sender, by the relay it
-came through. Its first line is handle's, and says how the job ended and
+came through, on the channel the ask named with `--reply-channel` and on
+the asker's `default` when it named none. When that channel will not take
+the reply, because it does not exist, is outside its period, takes no
+streams or takes nothing that large, the reply goes to the asker's
+`default` with a last line saying so, `This answer is on your default
+channel: you asked for it on "claude", and that channel is not open.`
+The fallback is written down beside the kept reply before the send to
+`default`, so a send tried again goes to `default` again as the same
+message. There are two cases in which the answer does not go to `default`.
+A send to the channel that may already have reached the relay, its
+acknowledgement lost, is not followed by one to `default`, since the
+asker may hold the answer already; a refusal after it is the answer's
+failure, counted and tried again as any other. A send that was cut off
+before it reached the relay leaves the same state, since the two cannot
+be told apart from here, so an answer first tried while the relay could
+not be reached, to a channel that then refuses it, is given up after its
+retries and not sent to `default`. And a stream the channel
+refuses once its upload has begun is tried again to the same channel. The script is not told the asker's reply channel, in its
+environment or in `message.json`. Its first line is handle's, and says how the job ended and
 which attempt of how many the route allows for that kind of end; a
 started attempt on a route that is not `idempotent` is one of one:
 

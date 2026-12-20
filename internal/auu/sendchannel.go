@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/tropeforce7/agentuucp/internal/client"
 	"github.com/tropeforce7/agentuucp/internal/identity"
 	"github.com/tropeforce7/agentuucp/internal/relayapi"
+	"github.com/tropeforce7/agentuucp/internal/replychannel"
 	"github.com/tropeforce7/agentuucp/internal/store"
 )
 
@@ -20,6 +22,37 @@ import (
 
 func channelFlag(fs *flag.FlagSet) *string {
 	return fs.String("channel", "", "the recipient's channel to post to; their default when not given")
+}
+
+// replyChannelEnv is the variable send, reply and jobs read for the reply
+// channel when --reply-channel is not given: an agent that reads one
+// channel of a shared mailbox sets it once for its session.
+const replyChannelEnv = "AUU_REPLY_CHANNEL"
+
+// replyChannelFlag is --reply-channel, on the commands that originate a
+// message somebody may answer.
+func replyChannelFlag(fs *flag.FlagSet) *string {
+	return fs.String("reply-channel", "", "the channel of your own mailbox an answer should go to; "+
+		"when not given, "+replyChannelEnv+", and with neither your default")
+}
+
+// replyChannelFor is the reply channel a message carries: the flag, or the
+// variable when the flag is not given, held to the section's rule before
+// anything is sealed. default in either is the absence of one, so the flag
+// can say default over a variable that names a channel, and the empty name
+// comes back, which writes no section.
+func replyChannelFor(flagValue string) (string, error) {
+	name, from := flagValue, "--reply-channel"
+	if name == "" {
+		name, from = os.Getenv(replyChannelEnv), replyChannelEnv
+	}
+	if name == "" || name == channels.Default {
+		return "", nil
+	}
+	if err := replychannel.ValidChannel(name); err != nil {
+		return "", usageErrf("%s %q: %v", from, name, err)
+	}
+	return name, nil
 }
 
 // validChannelFlag refuses a name no directory could hold before anything

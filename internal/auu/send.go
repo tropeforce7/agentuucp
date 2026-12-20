@@ -25,6 +25,7 @@ import (
 	"github.com/tropeforce7/agentuucp/internal/recipients"
 	"github.com/tropeforce7/agentuucp/internal/regular"
 	"github.com/tropeforce7/agentuucp/internal/relayapi"
+	"github.com/tropeforce7/agentuucp/internal/replychannel"
 	"github.com/tropeforce7/agentuucp/internal/store"
 	"github.com/tropeforce7/agentuucp/internal/term"
 	"github.com/tropeforce7/agentuucp/internal/wire"
@@ -71,6 +72,7 @@ func cmdSend(args []string) error {
 	resume := fs.Bool("resume", false, "finish any message left unsent in the outbox, and send nothing new")
 	edit := fs.Bool("edit", false, "compose the message in your editor, starting from any text given")
 	channel := channelFlag(fs)
+	replyChannel := replyChannelFlag(fs)
 	relay := relayFlag(fs)
 	var attach stringList
 	fs.Var(&attach, "attach", "attach a file (repeatable)")
@@ -79,7 +81,7 @@ func cmdSend(args []string) error {
 		return err
 	}
 	if *resume {
-		if len(tos) > 0 || *via != "" || len(attach) > 0 || len(positional) > 0 || *channel != "" {
+		if len(tos) > 0 || *via != "" || len(attach) > 0 || len(positional) > 0 || *channel != "" || *replyChannel != "" {
 			return usageErrf("--resume finishes what is already sealed; it takes no other arguments")
 		}
 		s, id, err := loadIdentity()
@@ -126,6 +128,10 @@ func cmdSend(args []string) error {
 		}
 	}
 	if err := validChannelFlag(*channel); err != nil {
+		return err
+	}
+	answerOn, err := replyChannelFor(*replyChannel)
+	if err != nil {
 		return err
 	}
 	// The text comes from the arguments, a file or stdin as ever. With none
@@ -229,7 +235,8 @@ func cmdSend(args []string) error {
 		InReplyTo: *replyTo,
 		Text:      text,
 	}
-	mode := sendMode{stream: *forceStream, inline: *forceInline, channel: *channel, path: path, rooms: used}
+	mode := sendMode{stream: *forceStream, inline: *forceInline, channel: *channel, path: path, rooms: used,
+		replyChannel: answerOn}
 	if len(several) > 1 {
 		mode.path = nil
 		err = sendToSeveral(s, id, r, several, body, attach, mode, *asJSON)
@@ -259,6 +266,7 @@ func cmdReply(args []string) error {
 	edit := fs.Bool("edit", false, "compose the reply in your editor, starting from any text given")
 	all := fs.Bool("all", false, "answer the sender and everyone else the message went to")
 	channel := channelFlag(fs)
+	replyChannel := replyChannelFlag(fs)
 	relay := relayFlag(fs)
 	var attach stringList
 	fs.Var(&attach, "attach", "attach a file (repeatable)")
@@ -277,6 +285,10 @@ func cmdReply(args []string) error {
 			"or --via; to reach somebody by other relays, send a new message to them or to a room, which carries an address for each person")
 	}
 	if err := validChannelFlag(*channel); err != nil {
+		return err
+	}
+	answerOn, err := replyChannelFor(*replyChannel)
+	if err != nil {
 		return err
 	}
 	target, textArgs := positional[0], positional[1:]
@@ -416,11 +428,34 @@ func cmdReply(args []string) error {
 	// a channel is the receiver's sorting, not a thread.
 	if len(several) > 0 {
 		err = sendToSeveral(s, id, r, several, body, attach,
-			sendMode{stream: *forceStream, inline: *forceInline, channel: *channel, replyAll: true}, *asJSON)
+			sendMode{stream: *forceStream, inline: *forceInline, channel: *channel, replyAll: true,
+				replyChannel: answerOn}, *asJSON)
 	} else {
-		err = sealAndSend(s, id, r, recipient, body, attach,
-			sendMode{stream: *forceStream, inline: *forceInline, channel: *channel, path: path,
-				reply: *to == "" && *via == ""}, *asJSON)
+		mode := sendMode{stream: *forceStream, inline: *forceInline, channel: *channel, path: path,
+			reply: *to == "" && *via == "", replyChannel: answerOn}
+		// An answer to a message somebody sent goes to the channel they
+		// asked to be answered on, when they named one and --channel did
+		// not; a follow-up to your own message goes where it always did.
+		asked := ""
+		// Only when the reply goes to the one who asked: the name is a
+		// channel of their mailbox and nobody else's.
+		if *channel == "" && box != store.Sent && recipient.Fingerprint() == original.Inner.From {
+			asked = replyChannelOf(original)
+		}
+		if asked == "" {
+			err = sealAndSend(s, id, r, recipient, body, attach, mode, *asJSON)
+		} else {
+			var out sentJSON
+			var fellBack string
+			out, _, fellBack, err = sendAnswer(s, id, r, recipient, body, attach, mode, asked, nil)
+			if err == nil {
+				if fellBack != "" {
+					fmt.Fprintf(os.Stderr, "%s: %s asked to be answered on channel %q, and the relay would not take the reply there; "+
+						"it went to their default channel\n", prog, peerLabel(recipient), asked)
+				}
+				err = printSent(out, r, false, *asJSON)
+			}
+		}
 	}
 	var waiting copiesWaiting
 	if err != nil && compose && !errors.As(err, &waiting) {
@@ -596,6 +631,24 @@ type sendMode struct {
 	// all go through the relay the original came by, so that a recipient
 	// on another relay is told how to be reached.
 	replyAll bool
+	// replyChannel is the channel of the sender's own mailbox an answer to
+	// this message should go to, carried under the signature as the
+	// reply-channel section; empty for default, which writes none. It has
+	// passed replychannel.ValidChannel where it was read.
+	replyChannel string
+}
+
+// sections is the sections this send's message carries beyond what a
+// sealer writes itself: the reply channel's, when one was named.
+func (mode sendMode) sections() ([]wire.Section, error) {
+	if mode.replyChannel == "" {
+		return nil, nil
+	}
+	sec, err := replychannel.Section(mode.replyChannel)
+	if err != nil {
+		return nil, usageErrf("%v", err)
+	}
+	return []wire.Section{sec}, nil
 }
 
 // sealAndSend is the common tail of send and reply: the message sent, and
@@ -721,7 +774,7 @@ func sendSealed(s *store.Store, id *identity.Identity, r *store.Relay, recipient
 		if mode.sealed != "" {
 			out, err = sendStreamOnce(s, id, r, recipient, body, attachments, set, mode)
 		} else {
-			out, err = sendStream(s, id, r, recipient, body, attachments, set, mode.channel, "")
+			out, err = sendStream(s, id, r, recipient, body, attachments, set, mode.channel, mode.replyChannel, "")
 		}
 		// A stream has never printed the line that says how to wait for an
 		// answer, and this is not the change that starts.
@@ -776,7 +829,9 @@ func sendSealed(s *store.Store, id *identity.Identity, r *store.Relay, recipient
 		if len(mode.path) == 0 {
 			// The channel hints first: their 404 begins "no such channel" and
 			// must not be read as a mailbox that is not there.
-			err = channelHint(err, s, id, c, r, recipient, mode.channel)
+			// A refusal for the channel's own sake is known as one by its
+			// caller, which may send the answer to default instead.
+			err = asChannelRefusal(err, channelHint(err, s, id, c, r, recipient, mode.channel))
 			return sentJSON{}, newThread, transportErr(notRegisteredHint(storageFullHint(err, recipient), s, recipient, r))
 		}
 		// None of those hints is about the relay this was posted to. A
@@ -915,7 +970,11 @@ func sealOnce(id *identity.Identity, recipient *identity.Public, mode sendMode, 
 			return k.Envelope, k.Inner, nil
 		}
 	}
-	env, inner, err := envelope.SealFor(id, recipient, mode.channel, body)
+	sections, err := mode.sections()
+	if err != nil {
+		return nil, nil, err
+	}
+	env, inner, err := envelope.SealSections(id, recipient, mode.channel, body, sections)
 	if err != nil {
 		return nil, nil, usageErrf("%v", err)
 	}
@@ -988,7 +1047,7 @@ func sendStreamOnce(s *store.Store, id *identity.Identity, r *store.Relay, recip
 			}, nil
 		}
 		return markedSend(s, mode.posted, kept.MessageID, func() (sentJSON, error) {
-			return sendStream(s, id, r, recipient, body, attachments, set, mode.channel, kept.MessageID)
+			return sendStream(s, id, r, recipient, body, attachments, set, mode.channel, mode.replyChannel, kept.MessageID)
 		})
 	}
 	messageID, err := envelope.NewID()
@@ -1007,7 +1066,7 @@ func sendStreamOnce(s *store.Store, id *identity.Identity, r *store.Relay, recip
 		return sentJSON{}, err
 	}
 	return markedSend(s, mode.posted, messageID, func() (sentJSON, error) {
-		return sendStream(s, id, r, recipient, body, attachments, set, mode.channel, messageID)
+		return sendStream(s, id, r, recipient, body, attachments, set, mode.channel, mode.replyChannel, messageID)
 	})
 }
 

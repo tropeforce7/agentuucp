@@ -180,7 +180,7 @@ func sealUnopenedStreams(t *testing.T, u *user, peers ...string) string {
 	}
 	file, _ := attachment(t, "x.bin", 10<<10)
 	body := message.Body{Type: message.TypeAsk, Thread: strings.Repeat("a", 32), Text: "x"}
-	written, _, err := sealStreams(s, me, r, to, body, []string{file}, streamSettings{threshold: stream.DefaultThreshold, chunkSize: stream.MinChunkSize}, "")
+	written, _, err := sealStreams(s, me, r, to, body, []string{file}, streamSettings{threshold: stream.DefaultThreshold, chunkSize: stream.MinChunkSize}, "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

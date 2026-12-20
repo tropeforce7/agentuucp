@@ -16,6 +16,7 @@ import (
 	"github.com/tropeforce7/agentuucp/internal/message"
 	"github.com/tropeforce7/agentuucp/internal/regular"
 	"github.com/tropeforce7/agentuucp/internal/relayapi"
+	"github.com/tropeforce7/agentuucp/internal/replychannel"
 	"github.com/tropeforce7/agentuucp/internal/store"
 	"github.com/tropeforce7/agentuucp/internal/stream"
 	"github.com/tropeforce7/agentuucp/internal/wire"
@@ -100,6 +101,14 @@ type pending struct {
 	// again, rather than asking the withdrawal route, whose answer to the
 	// repeat would read as a replacement that never happened.
 	Fallback bool `json:"fallback,omitempty"`
+	// ReplyChannel is the channel of this home's own mailbox a stream to
+	// one asks to be answered on, as its manifest's reply-channel section
+	// says it, so that the sent record written when the upload is done
+	// carries the section; empty for none, and left out then, which is
+	// every record v0.22.0 wrote. A copy of a message to several keeps its
+	// sections in the message's one sent record, written when it was
+	// sealed, and a withdrawal note carries none.
+	ReplyChannel string `json:"reply_channel,omitempty"`
 
 	// stem is the name the record's files share, as listPending read it or
 	// as the writer chose it; kind is which sealed file is beside it.
@@ -370,7 +379,12 @@ func (p *pending) validShape(copied bool) bool {
 	// A withdrawal note is held to the rules above, every record's, and
 	// then to its own in place of a copy's or a stream's.
 	if p.Withdraws != "" || p.Reason != "" || p.Fallback {
-		return p.validNote(copied)
+		return p.ReplyChannel == "" && p.validNote(copied)
+	}
+	// A stream to one alone keeps the name, held to the section's rule.
+	if p.ReplyChannel != "" && (p.kind != kindStream || p.RecipientCount != 0 ||
+		replychannel.ValidChannel(p.ReplyChannel) != nil) {
+		return false
 	}
 	switch p.kind {
 	case kindStream:

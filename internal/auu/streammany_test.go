@@ -493,7 +493,7 @@ func TestSealingStreamsThatFailsPartWayLeavesNothing(t *testing.T) {
 	}
 
 	locked := signer(t, func() error { return identity.ErrLocked })
-	_, _, err = sealStreams(s, locked, r, to, body, []string{file}, set, "")
+	_, _, err = sealStreams(s, locked, r, to, body, []string{file}, set, "", nil)
 	if !isLocked(err) || !strings.Contains(err.Error(), "sealing the copy for carol on "+r.Name+": ") ||
 		!strings.Contains(err.Error(), "nothing was sent, and the outbox keeps none of this message") {
 		t.Errorf("a key locked at the second copy: %v", err)
@@ -519,7 +519,7 @@ func TestSealingStreamsThatFailsPartWayLeavesNothing(t *testing.T) {
 		}
 		return fmt.Errorf("the first copy's record is not in the outbox at the second signature")
 	})
-	_, _, err = sealStreams(s, full, r, to, body, []string{file}, set, "")
+	_, _, err = sealStreams(s, full, r, to, body, []string{file}, set, "", nil)
 	if err == nil || !strings.HasPrefix(err.Error(), "sealing the copy for carol on "+r.Name+": ") ||
 		!strings.HasSuffix(err.Error(), "; nothing was sent, and the outbox keeps none of this message") {
 		t.Fatalf("a record that cannot be written for the second copy: %v", err)
@@ -576,7 +576,7 @@ func TestASealFailureInAStreamToSeveralNamesTheCopyAndTheRelay(t *testing.T) {
 	// The first copy is sealed from the file as it was; it is rewritten at
 	// its size before the second copy's.
 	rewrite := signer(t, func() error { return os.WriteFile(file, bytes.Repeat([]byte("z"), 10<<10), 0o600) })
-	_, _, err = sealStreams(s, rewrite, r, to, body, []string{file}, set, "")
+	_, _, err = sealStreams(s, rewrite, r, to, body, []string{file}, set, "", nil)
 	want := "sealing the copy for carol on " + identity.Printable(r.Name) +
 		": x.bin changed while it was being sent; send it again; nothing was sent, and the outbox keeps none of this message"
 	var e *exitError
@@ -596,7 +596,7 @@ func TestASealFailureInAStreamToSeveralNamesTheCopyAndTheRelay(t *testing.T) {
 		return identity.ErrLocked
 	})
 	t.Cleanup(func() { os.Chmod(outbox, 0o700) })
-	_, _, err = sealStreams(s, stuck, r, to, body, []string{file}, set, "")
+	_, _, err = sealStreams(s, stuck, r, to, body, []string{file}, set, "", nil)
 	os.Chmod(outbox, 0o700)
 	if err == nil || !strings.HasPrefix(err.Error(), "sealing the copy for carol on "+identity.Printable(r.Name)+": ") ||
 		!strings.Contains(err.Error(), "; nothing was sent; and what was written of it could not all be taken back: ") ||

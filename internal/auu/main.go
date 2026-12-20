@@ -94,10 +94,10 @@ Usage:
   auu channel push                    # give every relay the directory as it is here
   auu channel pull                    # take the directory a relay holds, from another machine
 
-  auu send --to NAME|self [--subject S] [--channel NAME] [--attach FILE]... [TEXT | --body-file F | - | --edit]
+  auu send --to NAME|self [--subject S] [--channel NAME] [--reply-channel NAME] [--attach FILE]... [TEXT | --body-file F | - | --edit]
   auu send --to bob --to carol TEXT   # a message to several; --to bob,carol is the same
   auu send --to 'bar!bob' TEXT        # somebody on a relay yours peers with; --via bar is the same
-  auu reply MESSAGE-ID|THREAD-ID [--channel NAME] [--attach FILE]... [TEXT | --body-file F | - | --edit]
+  auu reply MESSAGE-ID|THREAD-ID [--channel NAME] [--reply-channel NAME] [--attach FILE]... [TEXT | --body-file F | - | --edit]
   auu send --resume                   # finish what the outbox holds
   auu outbox [--json]                 # what waits in the outbox to be sent
   auu outbox drop ID [PEER] [--json]  # give one up; PEER says whose, when one id has several waiting

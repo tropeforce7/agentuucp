@@ -344,15 +344,19 @@ func sendToSeveral(s *store.Store, id *identity.Identity, r *store.Relay, to []a
 		kind    = kindEnvelope
 		size    int64
 	)
+	sections, err := mode.sections()
+	if err != nil {
+		return err
+	}
 	if becomesStream {
 		kind = kindStream
-		written, first, err = sealStreams(s, id, r, to, body, attachments, set, mode.channel)
+		written, first, err = sealStreams(s, id, r, to, body, attachments, set, mode.channel, sections)
 		if err != nil {
 			return err
 		}
 		size = written[0].Bytes
 	} else {
-		envs, inners, err := envelope.SealMany(id, publicsOf(to), mode.channel, body, nil)
+		envs, inners, err := envelope.SealMany(id, publicsOf(to), mode.channel, body, sections)
 		if err != nil {
 			return usageErrf("%v", err)
 		}

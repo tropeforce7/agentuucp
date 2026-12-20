@@ -67,7 +67,7 @@ auu cert renew                                     # now, rather than at the aut
 Sending:
 
 ```
-auu send --to NAME|self [--subject S] [--channel NAME] [--attach FILE]... TEXT
+auu send --to NAME|self [--subject S] [--channel NAME] [--reply-channel NAME] [--attach FILE]... TEXT
 auu send --to NAME --body-file FILE                # or - to read the body from stdin
 auu send --to bob --to carol TEXT                  # a message to several; --to bob,carol is the same
 auu send --to ROOM TEXT                            # a message to everyone in a saved room, as if each were named
@@ -78,8 +78,16 @@ auu send --resume [--relay R]                      # finish what the outbox hold
 auu outbox [--json]                                # what waits in the outbox to be sent
 auu outbox drop ID [PEER] [--json]                 # give one up; PEER says whose, when one id has several waiting
 auu withdraw ID [--reason TEXT] [--yes] [--json]   # take back a message you sent, by the user's word alone: each recipient is sent a note, which takes its place on the relay where it is still there
-auu reply MESSAGE-ID|THREAD-ID [--all] [--subject S] [--channel NAME] [--attach FILE]... TEXT
+auu reply MESSAGE-ID|THREAD-ID [--all] [--subject S] [--channel NAME] [--reply-channel NAME] [--attach FILE]... TEXT
 ```
+
+`--reply-channel NAME` names the channel of the user's own mailbox an
+answer should go to, carried inside the sealed message; with no flag
+`send` and `reply` read `AUU_REPLY_CHANNEL`, and `default` in either
+means none. A reply without `--channel` goes to the channel the message
+it answers named, and to the sender's `default` when it named none or
+when that channel will not take the reply, which `reply` says on standard
+error and exits 0.
 
 `send` and `reply` take `--json`. Always give the text: with no body and a
 terminal, `--edit` opens an editor and waits, which an agent cannot drive.
@@ -554,8 +562,10 @@ what is fetched from now on) and `dropped_sections` (when set: how many
 such sections were over 16 KiB and not kept), `withdrawn`,
 `withdrawn_by` and `withdrawn_reason` (when its sender withdrew it: when
 this machine marked it so, the id of the withdrawal note that did, and the
-sender's reason, absent for none; the message itself is as it came), and
-`vouch` (on a message of
+sender's reason, absent for none; the message itself is as it came),
+`reply_channel` (when its sender named the channel of their own mailbox
+an answer should go to, which `auu reply` then uses without being told),
+and `vouch` (on a message of
 type `vouch` alone: `counts`, and when it does not, `why`; when it does,
 `voucher` and `subject` (fingerprints), `name` (the voucher's label for the
 subject, a suggestion and never a label here), `issued`, `known_as` (when

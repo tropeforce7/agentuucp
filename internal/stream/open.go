@@ -17,6 +17,7 @@ import (
 	"github.com/tropeforce7/agentuucp/internal/recipients"
 	"github.com/tropeforce7/agentuucp/internal/regular"
 	"github.com/tropeforce7/agentuucp/internal/relayapi"
+	"github.com/tropeforce7/agentuucp/internal/replychannel"
 	"github.com/tropeforce7/agentuucp/internal/wire"
 )
 
@@ -137,6 +138,11 @@ func OpenManifest(self *identity.Identity, header, sealed []byte) (*Opened, erro
 	// checked: Load would refuse that record, and the stream would be left
 	// out of every listing while it waited.
 	if _, err := recipients.CheckSections(m.Sections, m.Body.Type, m.To); err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrForm, err)
+	}
+	// And the channel of the sender's own that an answer goes to, under the
+	// same signature and before the same sort.
+	if _, err := replychannel.CheckSections(m.Sections, m.Body.Type); err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrForm, err)
 	}
 	// Only now, with the signature verified, is a section this build does

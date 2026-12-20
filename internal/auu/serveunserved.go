@@ -264,8 +264,19 @@ func (r *serveRun) tell(m *store.Stored, channel string) error {
 		InReplyTo: m.Inner.ID,
 		Text:      text,
 	}
-	out, _, err := sendSealed(r.s, r.id, relay, recipient, body, nil,
-		sendMode{sealed: sealed, posted: filepath.Join(dir, "posted.json")})
+	// On the channel the asker named, and on their default when that
+	// channel will not take it (sendAnswer). The words above may be a kept
+	// envelope's, which already end with the fallback's sentence when it
+	// was sealed for default, so the sentence is added once and never to
+	// words that end with it.
+	out, _, _, err := sendAnswer(r.s, r.id, relay, recipient, body, nil,
+		sendMode{sealed: sealed, posted: filepath.Join(dir, "posted.json")},
+		replyChannelOf(m), func(text, sentence string) string {
+			if strings.HasSuffix(text, "\n\n"+sentence) {
+				return text
+			}
+			return text + "\n\n" + sentence
+		})
 	if err != nil {
 		if isLocked(err) {
 			return err

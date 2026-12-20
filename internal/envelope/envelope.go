@@ -24,6 +24,7 @@ import (
 	"github.com/tropeforce7/agentuucp/internal/message"
 	"github.com/tropeforce7/agentuucp/internal/recipients"
 	"github.com/tropeforce7/agentuucp/internal/relayapi"
+	"github.com/tropeforce7/agentuucp/internal/replychannel"
 	"github.com/tropeforce7/agentuucp/internal/wire"
 	"github.com/tropeforce7/agentuucp/internal/withdraw"
 )
@@ -287,6 +288,10 @@ func seal(sender *identity.Identity, to []*identity.Public, channel string,
 	if _, err := withdraw.CheckSections(sections, body); err != nil {
 		return nil, nil, err
 	}
+	// And the channel of the sender's own that an answer goes to.
+	if _, err := replychannel.CheckSections(sections, body.Type); err != nil {
+		return nil, nil, err
+	}
 	id, err := NewID()
 	if err != nil {
 		return nil, nil, err
@@ -460,6 +465,11 @@ func Open(recipient *identity.Identity, env *Envelope) (*Inner, *identity.Public
 	// carries one nobody checked.
 	if _, err := withdraw.CheckSections(inner.Sections, inner.Body); err != nil {
 		return nil, nil, failWith(ErrMalformed, err, "withdrawal")
+	}
+	// And the reply channel's, for the same reason: whoever answers a
+	// record this build opened reads a name that passed the rule here.
+	if _, err := replychannel.CheckSections(inner.Sections, inner.Body.Type); err != nil {
+		return nil, nil, failWith(ErrMalformed, err, "reply channel")
 	}
 	// Only now, with the signature verified, is a section this build does
 	// not know judged: an unsigned record is never one that needs a newer

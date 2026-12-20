@@ -179,8 +179,14 @@ command says so. Then pass the channel:
 auu send --to COLLEAGUE --channel 'bug reports' --subject 'SUBJECT' --json 'the question'
 ```
 
-Without `--channel` the message goes to their `default`, and so does a
-reply. Three refusals can come back at exit 2, and each is the user's to
+Without `--channel` the message goes to their `default`. A reply goes to
+the channel the message it answers named for its answers, and to the
+sender's `default` when it named none; you do not pass `--channel` to
+`auu reply` unless the user says where it should go. When the user reads
+a channel of their own and wants answers there, add `--reply-channel
+NAME` to the `auu send`, or leave it off when `AUU_REPLY_CHANNEL` is set
+in the session, which `send` and `reply` read. `reply_channel` in
+`--json` on a message is where its sender asks to be answered. Three refusals can come back at exit 2, and each is the user's to
 resolve, never yours to work around: `COLLEAGUE has no channel "x"; their
 channels are:` followed by the list (pick again only if the user's request
 makes the right one plain; otherwise ask), `COLLEAGUE has removed their

@@ -195,7 +195,8 @@ func (r *handleRun) compose(id string, job *handleJob, output *os.Root) error {
 	}
 	// The envelope and the mark kept for an earlier reply to this job are
 	// not this one's.
-	for _, kept := range []string{sealedFile(paths.kept, id), postedFile(paths.kept, id)} {
+	for _, kept := range []string{sealedFile(paths.kept, id), postedFile(paths.kept, id),
+		defaultedFile(sealedFile(paths.kept, id))} {
 		if err := os.Remove(kept); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
@@ -304,8 +305,12 @@ func (r *handleRun) answer(id string) error {
 	if err != nil {
 		return err
 	}
-	out, _, err := sendSealed(r.s, r.id, relay, recipient, body, files,
-		sendMode{sealed: sealedFile(paths.kept, id), posted: postedFile(paths.kept, id)})
+	// On the channel the asker named, and on their default when that
+	// channel will not take it, said in a line of handle's own after the
+	// kept text (sendAnswer).
+	out, _, _, err := sendAnswer(r.s, r.id, relay, recipient, body, files,
+		sendMode{sealed: sealedFile(paths.kept, id), posted: postedFile(paths.kept, id)},
+		replyChannelOf(m), func(text, sentence string) string { return text + "\n" + sentence })
 	if err != nil {
 		if isLocked(err) {
 			return err

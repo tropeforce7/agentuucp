@@ -59,7 +59,7 @@ func settingsFrom(cfg store.Config) (streamSettings, error) {
 // for the answer (sendStreamOnce), and whatever an earlier attempt left of
 // that id in the outbox, which nothing could finish, goes first.
 func sendStream(s *store.Store, id *identity.Identity, r *store.Relay, recipient *identity.Public,
-	body message.Body, paths []string, set streamSettings, channel, messageID string) (sentJSON, error) {
+	body message.Body, paths []string, set streamSettings, channel, replyChannel, messageID string) (sentJSON, error) {
 
 	if messageID == "" {
 		fresh, err := envelope.NewID()
@@ -74,13 +74,17 @@ func sendStream(s *store.Store, id *identity.Identity, r *store.Relay, recipient
 	if err != nil {
 		return sentJSON{}, err
 	}
-	manifest, err := stream.BuildManifest(id, recipient, messageID, stream.Body{
+	sections, err := sendMode{replyChannel: replyChannel}.sections()
+	if err != nil {
+		return sentJSON{}, err
+	}
+	manifest, err := stream.BuildManifestSections(id, recipient, messageID, stream.Body{
 		Type:      body.Type,
 		Subject:   body.Subject,
 		Thread:    body.Thread,
 		InReplyTo: body.InReplyTo,
 		Text:      body.Text,
-	}, sources, set.chunkSize)
+	}, sources, set.chunkSize, sections)
 	if err != nil {
 		if errors.Is(err, stream.ErrForm) {
 			return sentJSON{}, streamFormErr(err)
@@ -132,7 +136,10 @@ func sendStream(s *store.Store, id *identity.Identity, r *store.Relay, recipient
 		Bytes:     manifest.PayloadBytes,
 		Chunks:    manifest.Chunks,
 		ChunkSize: manifest.ChunkSize,
-		kind:      kindStream,
+		// The sent record is written from this once the upload is done,
+		// by this run or by a --resume, so the section's name is kept.
+		ReplyChannel: replyChannel,
+		kind:         kindStream,
 	}
 	if err := p.save(s); err != nil {
 		os.Remove(path)
@@ -153,7 +160,7 @@ func sendStream(s *store.Store, id *identity.Identity, r *store.Relay, recipient
 // half sealed. It answers the records in the order given and the first
 // recipient's record of the message, for the sent record.
 func sealStreams(s *store.Store, id *identity.Identity, r *store.Relay, to []addressed,
-	body message.Body, paths []string, set streamSettings, channel string) ([]*pending, *envelope.Inner, error) {
+	body message.Body, paths []string, set streamSettings, channel string, sections []wire.Section) ([]*pending, *envelope.Inner, error) {
 
 	messageID, err := envelope.NewID()
 	if err != nil {
@@ -169,7 +176,7 @@ func sealStreams(s *store.Store, id *identity.Identity, r *store.Relay, to []add
 		Thread:    body.Thread,
 		InReplyTo: body.InReplyTo,
 		Text:      body.Text,
-	}, sources, set.chunkSize, nil)
+	}, sources, set.chunkSize, sections)
 	if err != nil {
 		if errors.Is(err, stream.ErrForm) {
 			return nil, nil, streamFormErr(err)
@@ -286,6 +293,12 @@ func finishStream(s *store.Store, id *identity.Identity, r *store.Relay, p *pend
 	relayID, err := uploadStream(c, s, p)
 	if err != nil {
 		hint := streamFullHint(streamChannelHint(err, s, id, c, r, p), p.label())
+		// Refused for the channel's own sake before an upload was opened:
+		// nothing of it is on the relay, and its caller may send the
+		// answer to default instead.
+		if p.Upload == "" {
+			hint = asChannelRefusal(err, hint)
+		}
 		switch {
 		case fresh && p.Upload == "":
 			// The relay never accepted the upload, so there is nothing on it
@@ -309,6 +322,10 @@ func finishStream(s *store.Store, id *identity.Identity, r *store.Relay, p *pend
 	}
 	key := withdrawKeyOf(s, p)
 	p.clear(s)
+	// The record's section is built again from the name the outbox kept,
+	// which passed the rule when the record was read: the same bytes the
+	// manifest carried, since the builder is the one the sealer used.
+	sections, _ := sendMode{replyChannel: p.ReplyChannel}.sections()
 
 	if err := saveSent(s, &store.Stored{
 		RelayID:     relayID,
@@ -320,6 +337,7 @@ func finishStream(s *store.Store, id *identity.Identity, r *store.Relay, p *pend
 		Inner: &envelope.Inner{
 			ID: p.MessageID, From: id.Fingerprint(), FromBundle: id.Public().Bundle(),
 			To: p.To, Time: p.Time, Body: p.Body, Channel: p.Channel,
+			Sections: sections,
 		},
 		SenderName: p.ToName,
 		Channel:    p.Channel,

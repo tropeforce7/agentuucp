@@ -418,6 +418,28 @@ not outlive it.
   arrives on your default channel rather than the one the ask was addressed
   to — a channel is the receiver's sorting, not a property of a thread — so
   what decides is the thread, not the channel it came in on.
+
+Serve's answer, and its telling of an ask on a channel it does not
+serve, go to the channel the ask named with `--reply-channel`, and to the
+asker's `default` when it named none. When that channel will
+not take the answer, because it does not exist, is outside its period,
+takes no streams or takes nothing that large, the answer goes to the
+asker's `default` with one sentence after the handler's words: `This
+answer is on your default channel: you asked for it on "claude", and that
+channel is not open.` The fallback is written down beside the kept reply
+before the send to `default`, so a send that is tried again goes to
+`default` again as the same message. There are two cases in which the answer does not go to `default`.
+A send to the channel that may already have reached the relay, its
+acknowledgement lost, is not followed by one to `default`, since the
+asker may hold the answer already; a refusal after it is the answer's
+failure, counted and tried again as any other. A send that was cut off
+before it reached the relay leaves the same state, since the two cannot
+be told apart from here, so an answer first tried while the relay could
+not be reached, to a channel that then refuses it, is given up after its
+retries and not sent to `default`. And a stream the channel
+refuses once its upload has begun is tried again to the same channel. Serve's own answers name no reply
+channel, whatever `AUU_REPLY_CHANNEL` is in its environment; a handler
+that runs `auu send` reads the variable as any `auu send` does.
 - Not an ask on a channel `handle.json` routes: a channel belongs to one
   service, and `auu serve check` and `auu serve` refuse to start on a
   channel a route of the `handle.json` in the home takes, naming both

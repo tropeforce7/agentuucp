@@ -53,7 +53,7 @@ func changedSinceHashing(t *testing.T, before, after []byte) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = sendStream(s, wrapped, rs[0], recipient, message.Body{Type: message.TypeAsk, Thread: strings.Repeat("a", 32), Subject: "changed source", Text: "attachment"}, []string{file}, streamSettings{chunkSize: stream.MinChunkSize}, "", "")
+	_, err = sendStream(s, wrapped, rs[0], recipient, message.Body{Type: message.TypeAsk, Thread: strings.Repeat("a", 32), Subject: "changed source", Text: "attachment"}, []string{file}, streamSettings{chunkSize: stream.MinChunkSize}, "", "", "")
 	var e *exitError
 	if want := "changing.bin changed while it was being sent; send it again"; !asExit(err, &e) || e.code != exitUsage || err.Error() != want {
 		t.Fatalf("a source changed after hashing: %v; want exit %d and %q", err, exitUsage, want)

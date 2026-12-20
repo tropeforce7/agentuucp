@@ -94,6 +94,29 @@ release kept unread, whatever it says. Such a record still loads and is
 listed, the section kept as its bytes, and nothing reads it as a
 withdrawal unless it passes the rule.
 
+A message may also say where its sender wants the answer: a
+`reply-channel` section under the signature names one channel of the
+sender's own mailbox, and `auu reply`, `auu serve` and `auu handle`
+answer there. The name is inside the seal, so the relay learns it only
+when an answer is posted to that channel, as it learns the channel of
+any post. It names a channel of the sender's mailbox and nobody else's:
+the answer goes to the message's verified sender whatever the section
+says, so the section cannot send an answer to a third party. A sender
+can name a channel that does not exist or is closed; the relay then
+refuses the answer for that channel and it goes to the sender's
+`default`, at the cost to the answerer of one refused post and, for a
+channel that does not exist, one fetch of the sender's directory. The
+section
+is not critical, since a reader that does not know it answers on
+`default`, where every answer went before. A reader that knows it holds
+it to one rule on every path, the sealer before anything is signed and
+the reader once the signature has verified: at most 512 bytes, one name
+under the channel-name rule, never `default`, never marked critical, and
+on an ask, a reply or a note alone. A record saved before v0.23.0 may
+carry a section of that name its release kept unread; whoever answers
+such a record runs the rule again, and a section that fails it reads as
+none.
+
 Beside the rows, per mailbox, the three documents an owner signs and
 pushes: the channel directory, the allow list, and the card, which says
 the owner's name and two words of the owner's, `listed` and `knocks`. Each

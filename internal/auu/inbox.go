@@ -26,6 +26,7 @@ import (
 	"github.com/tropeforce7/agentuucp/internal/recipients"
 	"github.com/tropeforce7/agentuucp/internal/regular"
 	"github.com/tropeforce7/agentuucp/internal/relayapi"
+	"github.com/tropeforce7/agentuucp/internal/replychannel"
 	"github.com/tropeforce7/agentuucp/internal/store"
 	"github.com/tropeforce7/agentuucp/internal/stream"
 	"github.com/tropeforce7/agentuucp/internal/term"
@@ -689,6 +690,10 @@ type messageJSON struct {
 	Withdrawn       time.Time `json:"withdrawn,omitzero"`
 	WithdrawnBy     string    `json:"withdrawn_by,omitempty"`
 	WithdrawnReason string    `json:"withdrawn_reason,omitempty"`
+	// ReplyChannel is the channel of the sender's own mailbox the message
+	// asks to be answered on, from a reply-channel section that passes its
+	// rule; absent when it names none, which is their default.
+	ReplyChannel string `json:"reply_channel,omitempty"`
 }
 
 // recipientNameJSON is one recipient of a message to several, the shape an
@@ -805,6 +810,8 @@ func toJSON(s *store.Store, box store.Box, m *store.Stored, includeText bool) me
 		Channel:     channelName(m.Channel),
 		Via:         m.Via,
 		ClaimedName: m.Inner.Body.Name,
+
+		ReplyChannel: replychannel.Of(m.Inner.Sections, m.Inner.Body.Type),
 
 		OnRelay:        m.OnRelay,
 		PayloadOnRelay: m.PayloadOnRelay,
@@ -1404,6 +1411,11 @@ func printMessage(s *store.Store, box store.Box, m *store.Stored) {
 		fmt.Printf("%-9s%s\n", "  "+m.Inner.Body.Type+":", orNone(identity.PrintableText(m.Inner.Body.Subject)))
 	}
 	fmt.Printf("channel: %s\n", identity.PrintableText(channelName(m.Channel)))
+	// Where the sender asks to be answered, when that is not their
+	// default: auu reply goes there without being told.
+	if answerOn := replychannel.Of(m.Inner.Sections, m.Inner.Body.Type); answerOn != "" {
+		fmt.Printf("reply to channel: %s\n", identity.PrintableText(answerOn))
+	}
 	// The relays it came through, nearest the sender first, for a message
 	// that crossed any: it is where this mail has been, which nobody but
 	// the person reading it can judge, and it is the way a reply goes back.

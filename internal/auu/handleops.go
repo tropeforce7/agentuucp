@@ -219,7 +219,8 @@ func (r *handleRun) applyRequest(op, target string) (string, error) {
 		if _, err := os.Lstat(posted); err == nil && job.Reply == "" {
 			return "", usageErrf("retry %s: its reply may be on the relay already; let the next round send it, then retry", target)
 		}
-		for _, kept := range []string{replyText(paths.kept), sealedFile(paths.kept, target), posted} {
+		for _, kept := range []string{replyText(paths.kept), sealedFile(paths.kept, target), posted,
+			defaultedFile(sealedFile(paths.kept, target))} {
 			if err := os.Remove(kept); err != nil && !errors.Is(err, os.ErrNotExist) {
 				return "", err
 			}
